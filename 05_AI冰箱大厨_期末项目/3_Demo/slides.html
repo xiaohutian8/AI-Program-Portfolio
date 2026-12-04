@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AI 冰箱大厨 · 演示说明页</title>
+<style>
+  :root { --ink:#1d2430; --muted:#667085; --brand:#1f7a5c; --llm:#b54708; --llmbg:#fff4e5; --line:#d0d5dd; --bg:#f6f7f9; }
+  * { box-sizing:border-box }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font-family:system-ui,"Microsoft YaHei",sans-serif; }
+  .slide { display:none; height:100vh; padding:56px 72px; flex-direction:column; justify-content:center; }
+  .slide.on { display:flex }
+  h1 { font-size:56px; margin:0 0 12px; color:var(--brand) } h2 { font-size:36px; margin:0 0 24px }
+  .sub { font-size:24px; color:var(--muted) }
+  .big { font-size:30px; line-height:1.6 }
+  table { border-collapse:collapse; font-size:20px; width:100%; background:#fff }
+  th, td { border:1px solid var(--line); padding:10px 12px; text-align:left; vertical-align:top }
+  th { background:#eef4f1 }
+  .arch { display:grid; grid-template-columns: 1fr 2.2fr 1.2fr; gap:20px; font-size:19px }
+  .col { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px }
+  .col h3 { margin:0 0 10px; font-size:20px; color:var(--muted) }
+  .box { border:1.5px solid var(--line); border-radius:8px; padding:8px 10px; margin:8px 0; background:#fff }
+  .box.llm { border-color:var(--llm); background:var(--llmbg) }
+  .id { font-weight:700; color:var(--brand); margin-right:6px }
+  .legend { margin-top:14px; font-size:18px; color:var(--muted) }
+  .legend span { display:inline-block; width:16px; height:16px; border:1.5px solid var(--llm); background:var(--llmbg); vertical-align:middle; border-radius:3px }
+  .kpi { display:grid; grid-template-columns:repeat(4,1fr); gap:20px }
+  .kpi div { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px }
+  .kpi b { display:block; font-size:44px; color:var(--brand) } .kpi span { font-size:20px; color:var(--muted) }
+  .todo { color:#b42318 }
+  .hint { position:fixed; right:16px; bottom:10px; font-size:13px; color:var(--muted) }
+</style>
+</head>
+<body>
+
+<section class="slide on" id="s1">
+  <div class="sub">AI 编程期末项目 · 【组名】</div>
+  <h1>AI 冰箱大厨</h1>
+  <div class="big">帮在家做饭的人决定：<b>先用什么、今晚做什么</b></div>
+  <div class="big" style="margin-top:28px">
+    P1 打开冰箱不知道做什么　·　P2 食材放到过期被扔掉<br/>
+    <span class="todo">【待补：问卷数据，例如“30 人中 21 人每周至少扔一次食材”】</span>
+  </div>
+</section>
+
+<section class="slide" id="s2">
+  <h2>从痛点到架构：每个 AI 功能都能追溯</h2>
+  <table>
+    <tr><th>痛点 P</th><th>AI 功能 F</th><th>组件 C</th><th>指标 M</th><th>演示 D</th></tr>
+    <tr><td>P1 不知道做什么菜</td><td>F1 识别 → 确认 → 推荐</td><td>C1 /advise</td><td>M1 识别准确率</td><td>D1</td></tr>
+    <tr><td>P2 食材过期被扔</td><td>F2 剩余天数预测</td><td>C2 /predict</td><td>M2 MAE·WAPE·Bias</td><td>D2</td></tr>
+    <tr><td>P3 保存方法拿不准</td><td>F3 有出处问答 + 拒答</td><td>C3 /ask</td><td>M3 正确率·拒答率</td><td>D3</td></tr>
+    <tr><td>P4 过敏不敢随便做</td><td>F4 过敏排除</td><td>C4 /profile</td><td>M4 过敏推荐出错数</td><td>D4</td></tr>
+    <tr><td>P1 + P2 一步到位</td><td>F5 AI 代理 + 批准</td><td>C5 /agent</td><td>报告数字有依据</td><td>D5</td></tr>
+  </table>
+</section>
+
+<section class="slide" id="s3">
+  <h2>剩余天数预测：模型 vs 保质期表基线</h2>
+  <table>
+    <tr><th>方法</th><th>MAE（天）</th><th>WAPE</th><th>Bias（正 = 高估，危险方向）</th></tr>
+    <tr><td>基线：保质期表</td><td class="todo">【待补】</td><td class="todo">【待补】</td><td class="todo">【待补】</td></tr>
+    <tr><td>模型：梯度提升树</td><td class="todo">【待补】</td><td class="todo">【待补】</td><td class="todo">【待补】</td></tr>
+  </table>
+  <div class="big" style="margin-top:28px">误差降低 <span class="todo">【待补】%</span>　·　只有模型更准时服务才使用模型</div>
+  <div class="sub" style="margin-top:12px">数据：<span class="todo">【待补：真实记录条数，例如 4 人 × 2 周】</span></div>
+</section>
+
+<section class="slide" id="s4">
+  <h2>架构：数字由代码算，大模型只负责理解和解释</h2>
+  <div class="arch">
+    <div class="col"><h3>前端</h3>
+      <div class="box">档案 · 识别确认</div><div class="box">推荐 · 代理 · 批准</div><div class="box">保存问答</div></div>
+    <div class="col"><h3>FastAPI 后端</h3>
+      <div class="box llm"><span class="id">C5</span>AI 代理：选择工具、写报告</div>
+      <div class="box llm"><span class="id">C1</span>视觉识别：只认目录内食材</div>
+      <div class="box"><span class="id">C2</span>剩余天数：梯度提升树 + 保质期表基线</div>
+      <div class="box"><span class="id">C1</span>推荐排名：覆盖率 + 快过期加分</div>
+      <div class="box"><span class="id">C4</span>过敏规则（代码查表）</div>
+      <div class="box"><span class="id">C3</span>检索 + 拒答规则</div>
+      <div class="box">批准关口 · 成本日志 · 执行记录</div></div>
+    <div class="col"><h3>数据 / 外部</h3>
+      <div class="box">SQLite：档案、丢弃记录</div><div class="box">食材目录 · 保质期表 · 菜谱</div>
+      <div class="box">保存指南 · 过敏原资料</div><div class="box llm">OpenAI API</div></div>
+  </div>
+  <div class="legend"><span></span> 橙色 = 大模型环节；其余全部是代码 / 数据库</div>
+</section>
+
+<section class="slide" id="s5">
+  <h2>效果、成本与分工</h2>
+  <div class="kpi">
+    <div><b>10/10</b><span>保存问答正确</span></div>
+    <div><b>2/2</b><span>无关问题正确拒答</span></div>
+    <div><b>0</b><span>过敏推荐出错（8 个用例）</span></div>
+    <div><b class="todo">【待补】%</b><span>剩余天数误差降低</span></div>
+  </div>
+  <div class="big" style="margin:20px 0">每次请求成本 ≈ <span class="todo">$【待补】</span>　·　付费方：家电厂商 / 生鲜平台（B2B2C），用户免费</div>
+  <table>
+    <tr><th>成员</th><th>负责组件</th></tr>
+    <tr><td class="todo">【成员一】</td><td>C1 识别与推荐</td></tr>
+    <tr><td class="todo">【成员二】</td><td>C2 剩余天数预测模型</td></tr>
+    <tr><td class="todo">【成员三】</td><td>C3 保存问答 + C4 过敏规则</td></tr>
+    <tr><td class="todo">【成员四】</td><td>C5 AI 代理 + 页面</td></tr>
+  </table>
+  <div class="big" style="margin-top:20px;color:var(--brand)">谢谢观看</div>
+</section>
+
+<div class="hint">← → 翻页 · F11 全屏</div>
+<script>
+  const s = [...document.querySelectorAll(".slide")]; let i = 0;
+  const show = n => { s[i].classList.remove("on"); i = Math.max(0, Math.min(s.length - 1, n)); s[i].classList.add("on"); };
+  document.addEventListener("keydown", e => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) show(i + 1);
+    if (["ArrowLeft", "PageUp"].includes(e.key)) show(i - 1);
+  });
+</script>
+</body>
+</html>

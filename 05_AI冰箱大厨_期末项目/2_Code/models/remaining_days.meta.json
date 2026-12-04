@@ -1,0 +1,29 @@
+{
+  "data": "sample_items_SYNTHETIC.csv",
+  "synthetic": true,
+  "n_train": 1125,
+  "n_test": 375,
+  "model_mae": 7.21,
+  "baseline_mae": 9.55,
+  "model_wape": 0.107,
+  "baseline_wape": 0.141,
+  "model_bias": 0.002,
+  "baseline_bias": 0.091,
+  "mae_by_category": {
+    "bread": 2.62,
+    "cheese": 10.57,
+    "cooked_food": 5.34,
+    "egg": 3.59,
+    "fruit": 11.27,
+    "leafy_veg": 0.41,
+    "milk": 4.29,
+    "raw_meat": 9.15,
+    "raw_poultry": 17.98,
+    "raw_seafood": 3.28,
+    "sauce": 19.56,
+    "tofu": 4.23,
+    "vegetable": 7.14,
+    "yogurt": 2.86
+  },
+  "use_model": true
+}

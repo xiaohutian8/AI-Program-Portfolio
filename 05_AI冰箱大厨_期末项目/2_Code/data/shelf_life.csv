@@ -1,0 +1,15 @@
+category,fridge,freezer,pantry,opened_fridge
+leafy_veg,5,,1,
+vegetable,7,240,3,
+fruit,7,240,3,
+milk,7,90,,5
+yogurt,14,60,,7
+cheese,21,180,,14
+egg,28,,,
+raw_meat,3,120,,
+raw_poultry,2,270,,
+raw_seafood,2,90,,
+tofu,5,90,,3
+bread,5,90,4,
+cooked_food,4,90,,
+sauce,180,,365,30

@@ -1,0 +1,14 @@
+[
+  {"id": "A01", "q": "开封的牛奶冷藏能放多久？", "expect": ["5"], "should_refuse": false},
+  {"id": "A02", "q": "生鸡肉在冰箱冷藏可以放几天？", "expect": ["2"], "should_refuse": false},
+  {"id": "A03", "q": "鸡蛋可以带壳冷冻吗？", "expect": ["不建议"], "should_refuse": false},
+  {"id": "A04", "q": "豆腐开封以后怎么保存？", "expect": ["清水", "3"], "should_refuse": false},
+  {"id": "A05", "q": "冷冻的肉应该怎么解冻？", "expect": ["冷藏"], "should_refuse": false},
+  {"id": "A06", "q": "土豆需要放冰箱吗？", "expect": ["阴凉"], "should_refuse": false},
+  {"id": "A07", "q": "剩饭剩菜冷藏几天内要吃完？", "expect": ["4"], "should_refuse": false},
+  {"id": "A08", "q": "生虾冷藏能放多久？", "expect": ["2"], "should_refuse": false},
+  {"id": "A09", "q": "对乳制品过敏要避开哪些菜？", "expect": ["奶酪"], "should_refuse": false},
+  {"id": "A10", "q": "酸奶开封后几天内吃完？", "expect": ["7"], "should_refuse": false},
+  {"id": "A11", "q": "明天首尔的天气怎么样？", "expect": [], "should_refuse": true},
+  {"id": "A12", "q": "比特币现在多少钱？", "expect": [], "should_refuse": true}
+]
