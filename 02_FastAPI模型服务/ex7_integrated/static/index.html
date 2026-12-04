@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>7. Integrated Practice - Note API</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 1.3rem; }
+  section { margin-bottom: 28px; padding: 16px; border: 1px solid #ddd; border-radius: 8px; }
+  label { display: block; font-size: 0.85rem; color: #555; margin-top: 8px; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; margin-top: 2px; }
+  button { margin-top: 10px; padding: 8px 14px; cursor: pointer; }
+  #notes-list { font-size: 0.9rem; }
+  #notes-list li { margin-bottom: 4px; }
+  code { background: #f0f0f0; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <h1>Note API - Integrated Practice of the 6 Syntax Groups</h1>
+  <p>This page itself is the result of <code>5. App lifecycle &amp; static files</code>. The two forms below call <code>2-2. Request body</code> and <code>2-3. File upload</code>, respectively.</p>
+
+  <section>
+    <h2>Create a Note (POST /notes)</h2>
+    <label>Title</label>
+    <input id="title" placeholder="Title" />
+    <label>Content</label>
+    <textarea id="content" rows="2" placeholder="Content"></textarea>
+    <label>Tags (comma-separated)</label>
+    <input id="tags" placeholder="e.g. study, fastapi" />
+    <button onclick="createNote()">Save</button>
+    <div id="create-result"></div>
+  </section>
+
+  <section>
+    <h2>Upload a Note from a File (POST /notes/upload)</h2>
+    <input type="file" id="file-input" accept=".txt" />
+    <button onclick="uploadNote()">Upload</button>
+    <div id="upload-result"></div>
+  </section>
+
+  <section>
+    <h2>Note List (GET /notes)</h2>
+    <ul id="notes-list"></ul>
+  </section>
+
+<script>
+async function getJSON(path) {
+  const res = await fetch(path);
+  return { ok: res.ok, data: await res.json().catch(() => null) };
+}
+
+async function loadNotes() {
+  const { data } = await getJSON("/notes");
+  const el = document.getElementById("notes-list");
+  if (!data || !data.length) {
+    el.innerHTML = "<li>(No notes yet)</li>";
+    return;
+  }
+  el.innerHTML = data.map((n) => `<li>#${n.id} ${n.title} (${n.tag_count} tags)</li>`).join("");
+}
+
+async function createNote() {
+  const title = document.getElementById("title").value;
+  const content = document.getElementById("content").value;
+  const tags = document.getElementById("tags").value
+    .split(",").map((t) => t.trim()).filter(Boolean).map((name) => ({ name }));
+  const res = await fetch("/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, content, tags }),
+  });
+  const data = await res.json();
+  document.getElementById("create-result").textContent = res.ok
+    ? `Saved: #${data.id}`
+    : `Error: ${JSON.stringify(data)}`;
+  loadNotes();
+}
+
+async function uploadNote() {
+  const input = document.getElementById("file-input");
+  if (!input.files.length) return;
+  const form = new FormData();
+  form.append("file", input.files[0]);
+  const res = await fetch("/notes/upload", { method: "POST", body: form });
+  const data = await res.json();
+  document.getElementById("upload-result").textContent = res.ok
+    ? `Uploaded: #${data.note_id} (${data.chars} chars)`
+    : `Error: ${JSON.stringify(data)}`;
+  loadNotes();
+}
+
+loadNotes();
+</script>
+</body>
+</html>

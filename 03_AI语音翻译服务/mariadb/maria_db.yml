@@ -1,0 +1,65 @@
+﻿# For educational use only. Contact: 鏋楀湥鐑?(Lin Sheng Lie) Ph.D. / architect@ajou.ac.kr
+# version: "3.8"
+
+services:
+  sqldb:
+    image: mariadb:10.5.18
+    container_name: sqldb
+    ports:
+      - "3379:3306"
+      - "53301:3306"
+
+    env_file:
+      - ./.env
+
+    environment:
+      TZ: Asia/Seoul
+
+    volumes:
+      # MariaDB configuration files
+      - ./conf.d:/etc/mysql/conf.d:ro
+
+      # DB data (persistent storage)
+      - ./data:/var/lib/mysql
+
+      # Initial SQL scripts (run only on first initialization)
+      - ./initdb.d:/docker-entrypoint-initdb.d:ro
+
+      # Backup directory
+      - ./bak:/home/bak
+
+    # Adjust the 2G value based on available host memory (e.g., fine as-is with 8GB+ total RAM; with 4GB, 512M-1G is recommended)
+
+    command:
+      - mysqld
+      - --innodb_buffer_pool_size=2G
+      - --innodb_buffer_pool_instances=2
+      - --lower_case_table_names=1 # The lower_case_table_names=1 option is a safeguard that decouples DB naming rules from the OS by normalizing all table names to lowercase, isolating the containerized DBMS from OS-level differences
+      # Ground Rule: write all table/column names in lowercase
+
+    networks:
+      - backend
+
+    restart: unless-stopped
+
+networks:
+  backend:
+    driver: bridge
+
+# Docker Desktop must already be running before executing this container creation command.
+# Please run this with docker compose. (Note: docker compose is the current, up-to-date version.)
+# docker compose -p <project_name> -f <file_name> up -d
+# e.g., -f maria_db.yml -> uses the specified file instead of the default (docker-compose.yml or compose.yml)
+# docker compose -p maria_db -f maria_db.yml up -d
+
+# For the client, download and use MySQL Workbench from the link below
+# https://dev.mysql.com/downloads/workbench/
+
+# After connecting to the DBMS, create the following schemas if they don't already exist.
+# > CREATE SCHEMA 'demo' DEFAULT CHARACTER SET utf8mb4 ;
+# > CREATE SCHEMA 'sql_db' DEFAULT CHARACTER SET utf8mb4 ;
+
+# Create a user (if manager doesn't already exist) and grant privileges
+# > CREATE USER 'manager'@'%' IDENTIFIED BY 'SqlDba-1' ; If running via the container, skip this 鈥?the manager user is already created.
+# > GRANT ALL PRIVILEGES ON demo.* TO 'manager'@'%' IDENTIFIED BY 'SqlDba-1';
+# > FLUSH PRIVILEGES;

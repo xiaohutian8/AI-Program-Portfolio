@@ -1,0 +1,2 @@
+What I learned today: when you upload a text file to POST /notes/upload,
+the server reads it as UTF-8 and saves it as a note.

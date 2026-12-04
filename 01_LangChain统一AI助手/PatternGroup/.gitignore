@@ -1,0 +1,13 @@
+# Never commit the .env file that contains real secret values. (Commit only .env.example)
+.env
+
+# Notebook execution cache/checkpoints
+.ipynb_checkpoints/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual environment
+.venv/
+venv/
