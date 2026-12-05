@@ -33,7 +33,7 @@ python -m uvicorn app.main:app --port 8010
 | C4 保存问答 | RAG + 拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | （填写） |
 | C5 下单 + 代理 | 上限 / 确认 / 撤销、模拟平台；AI 代理 | `app/routers/order.py`、`app/services/grocery.py`、`app/routers/agent.py`、`app/services/agent.py` | （填写） |
 | 共用 | 成本记录、契约、页面 | `app/cost.py`、`app/schemas.py`、`app/main.py`、`static/index.html` | （填写） |
-| 评估 | M1–M6 | `eval/` | （填写） |
+| 评估 | M1–M7 | `eval/` | （填写） |
 
 ## 端点
 
@@ -44,6 +44,8 @@ python -m uvicorn app.main:app --port 8010
 | POST | `/inventory` | 用户确认后的食材入库 |
 | GET | `/inventory/{user_id}?today=` | 在库食材 + 剩余天数（按剩余天数排序） |
 | POST | `/inventory/{id}/status` | 用完了 / 扔掉了（扔掉同时写 `discard_events`） |
+| POST | `/inventory/cook` | 做了这道菜：每样用到的食材扣一件（先扣最快到期的） |
+| GET | `/inventory/{user_id}/report?today=` | 每周浪费报告：用完 / 扔掉几样、浪费金额、和上周比 |
 | DELETE | `/inventory/{user_id}` | 清空库存（演示用） |
 | POST | `/predict` | 剩余天数 + 范围，标明 XGBoost 还是保质期表 |
 | POST | `/advise/recommend` | 库存 → 临期提醒 + 2 道菜；`today` 可模拟过了几天 |
@@ -51,6 +53,7 @@ python -m uvicorn app.main:app --port 8010
 | POST | `/order/draft` | 缺的食材 → 订单草案（检查每周上限） |
 | POST | `/order/{id}/confirm` | 带确认金额下单（金额不一致 / 超上限 → 409） |
 | POST | `/order/{id}/cancel` | 撤销（草案直接作废；已下单 30 分钟内可撤销） |
+| POST | `/order/{id}/deliver` | 模拟平台到货通知：订单食材自动加入库存（到货后不能撤销） |
 | GET | `/order/list/{user_id}` | 订单记录 |
 | POST | `/agent/run`、`/agent/approve` | AI 代理；下单需用户确认 |
 

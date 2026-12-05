@@ -4,6 +4,7 @@
   1. 消费上限：本周已确认订单 + 这一单 > 每周上限 → 草案状态 over_budget，不能确认
   2. 下单前确认：草案只是 pending_confirm；用户在确认页看到金额，带着这个金额调用 confirm 才真正下单
   3. 撤销：确认后 30 分钟内（平台发货前）可以撤销，平台订单同步取消
+到货：平台通知到货（模拟 webhook）→ 订单里的食材自动加入库存，库存不用手动更新
 所有动作写进 logs/orders.jsonl。平台是模拟的（MockGroceryAPI），换真平台只需替换这个类。
 """
 import csv
@@ -14,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app import db
+from app.services import catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG_PATH = ROOT / "logs" / "orders.jsonl"
@@ -78,7 +80,7 @@ def draft(user_id: str, names: list[str], dish_name: str | None = None) -> dict:
              "total": total, "weekly_budget": budget, "spent_before": spent,
              "status": "pending_confirm" if spent + total <= budget else "over_budget",
              "platform_order_id": None, "referral_fee": 0, "created_at": _now().isoformat(),
-             "confirmed_at": None, "cancel_deadline": None, "cancelled_at": None}
+             "confirmed_at": None, "cancel_deadline": None, "cancelled_at": None, "delivered_at": None}
     db.save_order(order)
     _log("draft", order)
     return order
@@ -116,11 +118,30 @@ def cancel(order_id: str, user_id: str) -> dict:
         if not MockGroceryAPI.cancel(order["platform_order_id"]):
             raise OrderError(502, "平台取消失败")
         order.update(status="cancelled", cancelled_at=_now().isoformat(), referral_fee=0)
+    elif order["status"] == "delivered":
+        raise OrderError(409, "已经到货，不能撤销")
     else:
         raise OrderError(409, "订单已撤销")
     db.save_order(order)
     _log("cancel", order)
     return order
+
+
+def deliver(order_id: str, user_id: str, today: date) -> dict:
+    """平台到货通知（模拟 webhook）：订单里的食材以到货日为购买日加入库存。"""
+    order = _get(order_id, user_id)
+    if order["status"] != "confirmed":
+        raise OrderError(409, f"订单状态是 {order['status']}，只有已下单的订单才能到货")
+    db.add_inventory(user_id, [{"name": l["name"], "category": _category(l["name"]), "storage": "fridge",
+                                "opened": False, "purchase_date": today} for l in order["items"]], "order")
+    order.update(status="delivered", delivered_at=_now().isoformat())
+    db.save_order(order)
+    _log("deliver", order)
+    return order
+
+
+def _category(name: str) -> str:
+    return catalog.category_of(name) or "vegetable"
 
 
 def _get(order_id: str, user_id: str) -> dict:

@@ -37,7 +37,7 @@ class ConfirmedItem(BaseModel):
 # ---------- 库存（结构化后的 GPT 结果） ----------
 class InventorySaveRequest(BaseModel):
     user_id: str
-    source: Literal["photo", "manual"] = "manual"
+    source: Literal["photo", "manual", "order"] = "manual"
     items: list[ConfirmedItem] = Field(min_length=1, description="用户确认后的食材")
 
 
@@ -59,6 +59,32 @@ class InventoryItem(BaseModel):
 class InventoryResponse(BaseModel):
     today: date
     items: list[InventoryItem]
+
+
+class CookRequest(BaseModel):
+    user_id: str
+    dish_name: str
+    today: date | None = None
+
+
+class CookResponse(BaseModel):
+    dish_name: str
+    used: list[str] = Field(description="从库存里扣掉的食材")
+    not_in_stock: list[str] = Field(description="菜需要但库存里没有的食材（比如刚下单还没到货）")
+
+
+class WeeklyReport(BaseModel):
+    week_start: date
+    week_end: date
+    used: int
+    discarded: int
+    discard_rate: float
+    wasted_krw: int
+    discarded_items: list[str]
+    last_week_discarded: int
+    last_week_wasted_krw: int
+    change_krw: int = Field(description="比上周少浪费（负数）或多浪费（正数）的金额")
+    in_stock_expiring: list[str] = Field(description="现在库存里 2 天内到期的食材，下周先用")
 
 
 class StatusRequest(BaseModel):
@@ -164,13 +190,14 @@ class Order(BaseModel):
     total: int
     weekly_budget: int
     spent_before: int
-    status: Literal["pending_confirm", "over_budget", "confirmed", "cancelled"]
+    status: Literal["pending_confirm", "over_budget", "confirmed", "cancelled", "delivered"]
     platform_order_id: str | None = None
     referral_fee: int
     created_at: str
     confirmed_at: str | None = None
     cancel_deadline: str | None = None
     cancelled_at: str | None = None
+    delivered_at: str | None = None
 
 
 class OrderConfirmRequest(BaseModel):
@@ -180,6 +207,11 @@ class OrderConfirmRequest(BaseModel):
 
 class OrderCancelRequest(BaseModel):
     user_id: str
+
+
+class OrderDeliverRequest(BaseModel):
+    user_id: str
+    today: date | None = Field(None, description="到货日（演示时钟）；到货的食材以这天为购买日入库")
 
 
 # ---------- C5 /agent ----------

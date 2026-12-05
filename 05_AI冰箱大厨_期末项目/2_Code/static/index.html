@@ -59,8 +59,10 @@
   <section>
     <h2>③ 我的冰箱库存 · 剩余天数 <span class="tag">GET /inventory · XGBoost + 保质期表</span></h2>
     <div class="row"><button class="secondary" onclick="loadInventory()">刷新</button>
+      <button class="secondary" onclick="weeklyReport()">本周浪费报告</button>
       <button class="secondary" onclick="clearInventory()">清空库存（演示用）</button><span id="invMsg" class="muted"></span></div>
     <div id="inventory" class="scroll"></div>
+    <div id="report"></div>
   </section>
 
   <section>
@@ -99,7 +101,7 @@ const iso = d => d.toISOString().slice(0,10);
 const realToday = iso(new Date());
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const STORAGE = { fridge:"冷藏", freezer:"冷冻", pantry:"常温" };
-const STATUS = { pending_confirm:"待确认", over_budget:"超出上限", confirmed:"已下单", cancelled:"已撤销" };
+const STATUS = { pending_confirm:"待确认", over_budget:"超出上限", confirmed:"已下单", cancelled:"已撤销", delivered:"已到货" };
 $("allergens").innerHTML = ALLERGENS.map(a => `<label><input type="checkbox" value="${a}"> ${a}</label>`).join("");
 $("today").value = realToday;
 const today = () => $("today").value || realToday;
@@ -215,7 +217,8 @@ async function recommend() {
          <div>${esc(d.explanation)}</div>
          <div class="row">用到：${d.uses.map(n => `<span class="pill ${d.uses_soon.includes(n) ? "" : "green"}">${esc(n)}</span>`).join("")}
            ${d.missing.length ? `缺：${d.missing.map(n => `<span class="pill red">${esc(n)}</span>`).join("")}
-           <button class="small" onclick="draftOrder('${esc(d.name)}')">缺的食材去下单</button>` : ""}</div></div>`).join("") || "<p>没有能做的菜。</p>") +
+           <button class="small" onclick="draftOrder('${esc(d.name)}')">缺的食材去下单</button>` : ""}
+           ${d.missing.length ? "" : `<button class="small secondary" onclick="cookDish('${esc(d.name)}')">做了这道菜</button>`}</div></div>`).join("") || "<p>没有能做的菜。</p>") +
       (r.excluded_for_allergy.length ? `<p class="muted">因过敏已排除：${esc(r.excluded_for_allergy.join("、"))}</p>` : "") +
       `<p class="muted">本次请求成本：$${cost}</p>`;
   } catch (e) { $("result").innerHTML = `<p class="bad">推荐失败：${esc(e.message)}</p>`; }
@@ -236,7 +239,10 @@ function orderBox(o) {
     act = `<p class="bad">超出每周上限，不能下单。可以去①调整上限，或少买几样。</p><button class="secondary" onclick="cancelOrder('${o.id}')">作废草案</button>`;
   else if (o.status === "confirmed")
     act = `<p class="ok">已向生鲜平台下单（平台订单号 ${esc(o.platform_order_id)}）。${new Date(o.cancel_deadline).toLocaleTimeString()} 前可以撤销。</p>
-           <button class="danger" onclick="cancelOrder('${o.id}')">撤销订单</button>`;
+           <div class="row"><button class="danger" onclick="cancelOrder('${o.id}')">撤销订单</button>
+           <button class="secondary" onclick="deliverOrder('${o.id}')">模拟到货</button></div>`;
+  else if (o.status === "delivered")
+    act = `<p class="ok">已到货：${o.items.map(l => esc(l.name)).join("、")} 已自动加入库存（购买日 = 到货日）。</p>`;
   else act = `<p class="muted">订单已撤销，没有扣款。</p>`;
   return `<div class="box">${head}${table}${budget}${act}</div>`;
 }
@@ -255,6 +261,29 @@ async function cancelOrder(id) {
   try { const { body: o } = await call(`/order/${id}/cancel`, { json: { user_id: uid() } }); $("order").innerHTML = orderBox(o); }
   catch (e) { $("order").insertAdjacentHTML("beforeend", `<p class="bad">${esc(e.message)}</p>`); }
   loadOrders();
+}
+async function deliverOrder(id) {
+  try { const { body: o } = await call(`/order/${id}/deliver`, { json: { user_id: uid(), today: today() } }); $("order").innerHTML = orderBox(o); }
+  catch (e) { $("order").insertAdjacentHTML("beforeend", `<p class="bad">${esc(e.message)}</p>`); }
+  loadOrders(); loadInventory();
+}
+async function cookDish(name) {
+  try {
+    const { body: r } = await call("/inventory/cook", { json: { user_id: uid(), dish_name: name, today: today() } });
+    $("invMsg").textContent = `做了${r.dish_name}：已从库存扣掉 ${r.used.join("、") || "（没有可扣的）"}`;
+    await loadInventory(); recommend();
+    document.querySelector("#inventory").scrollIntoView({ behavior:"smooth", block:"center" });
+  } catch (e) { $("invMsg").textContent = e.message; }
+}
+async function weeklyReport() {
+  try {
+    const { body: r } = await call(`/inventory/${encodeURIComponent(uid())}/report?today=${today()}`);
+    const diff = r.change_krw === 0 ? "和上周一样" : r.change_krw < 0 ? `比上周少浪费 ₩${(-r.change_krw).toLocaleString()}` : `比上周多浪费 ₩${r.change_krw.toLocaleString()}`;
+    $("report").innerHTML = `<div class="box"><b>本周浪费报告</b>　<span class="muted">${r.week_start} ~ ${r.week_end}</span>
+      <p>用完 ${r.used} 样，扔掉 <b class="${r.discarded ? "bad" : ""}">${r.discarded}</b> 样（扔掉率 ${(r.discard_rate * 100).toFixed(0)}%），浪费约 <b>₩${r.wasted_krw.toLocaleString()}</b>，${diff}。</p>
+      ${r.discarded_items.length ? `<p class="muted">扔掉的：${esc(r.discarded_items.join("、"))}</p>` : ""}
+      ${r.in_stock_expiring.length ? `<p>下周先用：${r.in_stock_expiring.map(n => `<span class="pill">${esc(n)}</span>`).join("")}</p>` : ""}</div>`;
+  } catch (e) { $("report").innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
 }
 async function loadOrders() {
   const { body: list } = await call(`/order/list/${encodeURIComponent(uid())}`);

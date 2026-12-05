@@ -1,10 +1,10 @@
-"""下单联动：缺的食材 → 草案（检查每周上限）→ 用户确认 → 模拟平台下单 → 30 分钟内可撤销。"""
+"""下单联动：缺的食材 → 草案（检查每周上限）→ 用户确认 → 模拟平台下单 → 30 分钟内可撤销 → 到货自动入库。"""
 from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
 from app import db
-from app.schemas import Order, OrderCancelRequest, OrderConfirmRequest, OrderDraftRequest
+from app.schemas import Order, OrderCancelRequest, OrderConfirmRequest, OrderDeliverRequest, OrderDraftRequest
 from app.services import fridge, grocery, recipes
 
 router = APIRouter(prefix="/order", tags=["下单联动（模拟生鲜平台）"])
@@ -40,6 +40,15 @@ def confirm(order_id: str, req: OrderConfirmRequest):
 def cancel(order_id: str, req: OrderCancelRequest):
     try:
         return grocery.cancel(order_id, req.user_id)
+    except grocery.OrderError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@router.post("/{order_id}/deliver", response_model=Order)
+def deliver(order_id: str, req: OrderDeliverRequest):
+    """模拟生鲜平台的到货通知：订单食材自动加入库存。"""
+    try:
+        return grocery.deliver(order_id, req.user_id, req.today or date.today())
     except grocery.OrderError as e:
         raise HTTPException(e.status, str(e))
 

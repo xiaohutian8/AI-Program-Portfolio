@@ -39,7 +39,7 @@ def init_db() -> None:
                 opened        INTEGER NOT NULL DEFAULT 0,
                 opened_date   TEXT,
                 purchase_date TEXT NOT NULL,
-                source        TEXT NOT NULL,            -- photo / manual
+                source        TEXT NOT NULL,            -- photo / manual / order
                 confidence    REAL,
                 status        TEXT NOT NULL DEFAULT 'in_stock',  -- in_stock / used / discarded
                 closed_date   TEXT,
@@ -63,16 +63,20 @@ def init_db() -> None:
                 total            INTEGER NOT NULL,
                 weekly_budget    INTEGER NOT NULL,
                 spent_before     INTEGER NOT NULL,
-                status           TEXT NOT NULL,          -- pending_confirm / over_budget / confirmed / cancelled
+                status           TEXT NOT NULL,          -- pending_confirm / over_budget / confirmed / cancelled / delivered
                 platform_order_id TEXT,
                 referral_fee     INTEGER NOT NULL DEFAULT 0,
                 created_at       TEXT NOT NULL,
                 confirmed_at     TEXT,
                 cancel_deadline  TEXT,
-                cancelled_at     TEXT
+                cancelled_at     TEXT,
+                delivered_at     TEXT
             );
             """
         )
+        ocols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)")}
+        if "delivered_at" not in ocols:
+            conn.execute("ALTER TABLE orders ADD COLUMN delivered_at TEXT")
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(profiles)")}
         if "weekly_budget" not in cols:  # 旧版数据库升级
             conn.execute(f"ALTER TABLE profiles ADD COLUMN weekly_budget INTEGER NOT NULL DEFAULT {DEFAULT_WEEKLY_BUDGET}")
@@ -141,6 +145,29 @@ def close_inventory(user_id: str, item_id: int, status: str, when: date) -> dict
                  when.isoformat()),
             )
     return {**dict(row), "status": status, "closed_date": when.isoformat()}
+
+
+def cook_dish(user_id: str, ingredients: list[str], when: date, ranked_ids: list[int]) -> list[dict]:
+    """做了一道菜：每样用到的食材关掉一件（ranked_ids 已按“最该先用”排好序）。"""
+    closed, used_names = [], set()
+    with get_conn() as conn:
+        for item_id in ranked_ids:
+            row = conn.execute("SELECT * FROM inventory WHERE id = ? AND user_id = ? AND status = 'in_stock'",
+                               (item_id, user_id)).fetchone()
+            if row is None or row["name"] not in ingredients or row["name"] in used_names:
+                continue
+            conn.execute("UPDATE inventory SET status = 'used', closed_date = ? WHERE id = ?", (when.isoformat(), item_id))
+            used_names.add(row["name"])
+            closed.append({**dict(row), "status": "used", "closed_date": when.isoformat()})
+    return closed
+
+
+def closed_between(user_id: str, start: date, end: date) -> list[dict]:
+    """[start, end) 之间被用完 / 扔掉的食材。"""
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM inventory WHERE user_id = ? AND status IN ('used', 'discarded') "
+            "AND closed_date >= ? AND closed_date < ? ORDER BY closed_date", (user_id, start.isoformat(), end.isoformat()))]
 
 
 def clear_inventory(user_id: str) -> int:

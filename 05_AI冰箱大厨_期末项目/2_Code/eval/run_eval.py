@@ -183,6 +183,17 @@ def eval_order() -> list[str]:
     checks.append(("已撤销的订单不能重复撤销", r.status_code == 409))
     r = client.post(f"/order/{d1['id']}/confirm", json={"user_id": "someone_else", "expected_total": d1["total"]})
     checks.append(("别人不能确认我的订单", r.status_code == 404))
+    # 到货 → 自动入库
+    client.delete(f"/inventory/{uid}")
+    d3 = client.post("/order/draft", json={"user_id": uid, "items": ["豆腐"]}).json()
+    r = client.post(f"/order/{d3['id']}/deliver", json={"user_id": uid})
+    checks.append(("没确认的订单不能到货", r.status_code == 409))
+    client.post(f"/order/{d3['id']}/confirm", json={"user_id": uid, "expected_total": d3["total"]})
+    client.post(f"/order/{d3['id']}/deliver", json={"user_id": uid})
+    inv = [i["name"] for i in client.get(f"/inventory/{uid}").json()["items"]]
+    checks.append(("到货后食材自动进入库存", inv == ["豆腐"]))
+    r = client.post(f"/order/{d3['id']}/cancel", json={"user_id": uid})
+    checks.append(("到货后不能再撤销", r.status_code == 409))
     lines = ["| 检查 | 结果 |", "| --- | --- |"] + [f"| {n} | {'✅' if ok else '❌'} |" for n, ok in checks]
     return lines + ["", f"- 通过 {sum(ok for _, ok in checks)}/{len(checks)}"]
 
@@ -214,6 +225,31 @@ def eval_allergy(gpt_baseline: bool) -> list[str]:
     if gpt_baseline:
         lines.append(f"- 直接问 GPT 的基线：{gpt_misses} 道" if llm.available() else "- GPT 基线需要 OPENAI_API_KEY")
     return lines
+
+
+def eval_inventory() -> list[str]:
+    """库存保持最新：做菜扣库存、扔掉写标签、每周报告。"""
+    from datetime import timedelta
+    uid, t = "eval_inv", date.today()
+    client.delete(f"/inventory/{uid}")
+    client.post("/inventory", json={"user_id": uid, "items": [{"name": n, "purchase_date": t.isoformat()}
+                                                              for n in ["猪肉", "青椒", "青椒", "菠菜"]]})
+    checks = []
+    r = client.post("/inventory/cook", json={"user_id": uid, "dish_name": "青椒肉丝"}).json()
+    left = sorted(i["name"] for i in client.get(f"/inventory/{uid}").json()["items"])
+    checks.append(("做了青椒肉丝 → 猪肉、青椒各扣一件", sorted(r["used"]) == ["猪肉", "青椒"] and left == ["菠菜", "青椒"]))
+    r = client.post("/inventory/cook", json={"user_id": uid, "dish_name": "麻婆豆腐"}).json()
+    checks.append(("库存里没有的食材不会被扣", r["used"] == [] and set(r["not_in_stock"]) == {"豆腐", "猪肉", "酱油"}))
+    sp = next(i["id"] for i in client.get(f"/inventory/{uid}").json()["items"] if i["name"] == "菠菜")
+    client.post(f"/inventory/{sp}/status", json={"user_id": uid, "status": "discarded"})
+    from app import db
+    with db.get_conn() as conn:
+        n = conn.execute("SELECT COUNT(*) FROM discard_events WHERE user_id = ? AND name = '菠菜'", (uid,)).fetchone()[0]
+    checks.append(("扔掉 → 写入训练标签记录", n >= 1))
+    rep = client.get(f"/inventory/{uid}/report").json()
+    checks.append(("每周报告：用完 2、扔掉 1、浪费 ₩2,500", (rep["used"], rep["discarded"], rep["wasted_krw"]) == (2, 1, 2500)))
+    lines = ["| 检查 | 结果 |", "| --- | --- |"] + [f"| {n} | {'✅' if ok else '❌'} |" for n, ok in checks]
+    return lines + ["", f"- 通过 {sum(ok for _, ok in checks)}/{len(checks)}"]
 
 
 def eval_agent() -> list[str]:
@@ -252,7 +288,8 @@ def main():
                "## M3 保存问答（RAG + 拒答）", *eval_ask(), "",
                "## M4 过敏提醒", *eval_allergy(gpt_baseline), "",
                "## M5 业务价值：扔掉率（合成家庭模拟）", *eval_waste(), "",
-               "## M6 下单安全（上限 / 确认 / 撤销）", *eval_order(), "",
+               "## M6 下单安全（上限 / 确认 / 撤销 / 到货入库）", *eval_order(), "",
+               "## M7 库存保持最新（做菜扣库存 / 扔掉记标签 / 每周报告）", *eval_inventory(), "",
                "## C5 代理流程检查", *eval_agent()]
     (HERE / "results.md").write_text("\n".join(out) + "\n", encoding="utf-8")
     print("\n".join(out))

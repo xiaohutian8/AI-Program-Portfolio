@@ -150,3 +150,6 @@ python -m uvicorn app.main:app --port 8010
 | 下单联动 | `app/services/grocery.py`、`app/routers/order.py` | 草案 → 检查每周上限 → 用户带金额确认 → 模拟平台下单 → 30 分钟内可撤销 | 为什么确认要带金额？→ 防止用户确认的是旧草案、金额已变 |
 | 业务价值评估 | `eval/run_eval.py` 的 `eval_waste()` | 同一批家庭、同一批采购，只换“先用哪样”的策略：扔掉率 21.7% → 13.1% | — |
 | 识别评估 | `eval_vision()` | 组员拍照标注后，算本系统和直接问 GPT 的精确率 / 召回率 | — |
+| 做了这道菜 | `routers/inventory.py` 的 `cook()`、`db.cook_dish()` | 一次扣掉这道菜用到的食材，同名多件时先扣最快到期的 | 为什么不让用户一件件点？→ 一键才有人坚持用，库存才准 |
+| 到货自动入库 | `grocery.deliver()`、`POST /order/{id}/deliver` | 模拟平台的到货通知，订单里的食材以到货日入库；到货后不能撤销 | 真实平台怎么接？→ 换成平台的 webhook |
+| 每周浪费报告 | `routers/inventory.py` 的 `weekly_report()` | 最近 7 天用完 / 扔掉几样、按价格表估算浪费金额、和上周比、下周先用什么 | — |
