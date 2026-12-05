@@ -4,3 +4,6 @@ venv*/
 __pycache__/
 data/fridge.db
 logs/*.csv
+logs/*.jsonl
+eval/photos/*.jpg
+eval/photos/*.png

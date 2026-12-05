@@ -12,5 +12,7 @@
   {"name": "凉拌黄瓜豆腐", "ingredients": ["黄瓜", "豆腐", "酱油"], "source": "团队自编（家常做法）"},
   {"name": "奶酪烤面包", "ingredients": ["面包", "奶酪", "黄油"], "source": "团队自编（家常做法）"},
   {"name": "酸奶水果杯", "ingredients": ["酸奶", "苹果"], "source": "团队自编（家常做法）"},
-  {"name": "蘑菇炒青椒", "ingredients": ["蘑菇", "青椒"], "source": "团队自编（家常做法）"}
+  {"name": "蘑菇炒青椒", "ingredients": ["蘑菇", "青椒"], "source": "团队自编（家常做法）"},
+  {"name": "菠菜豆腐汤", "ingredients": ["菠菜", "豆腐"], "source": "团队自编（家常做法）"},
+  {"name": "凉拌菠菜", "ingredients": ["菠菜", "酱油"], "source": "团队自编（家常做法）"}
 ]

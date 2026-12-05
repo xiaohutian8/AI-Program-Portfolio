@@ -1,29 +1,126 @@
 {
-  "data": "sample_items_SYNTHETIC.csv",
+  "data": "inventory_events_SYNTHETIC.csv",
   "synthetic": true,
-  "n_train": 1125,
-  "n_test": 375,
-  "model_mae": 7.21,
-  "baseline_mae": 9.55,
-  "model_wape": 0.107,
-  "baseline_wape": 0.141,
-  "model_bias": 0.002,
-  "baseline_bias": 0.091,
+  "algorithm": "XGBoost (XGBRegressor, 0.4 分位数回归)",
+  "features": [
+    "category",
+    "storage",
+    "opened",
+    "open_delay",
+    "month",
+    "baseline_days"
+  ],
+  "n_train": 2136,
+  "n_test": 795,
+  "model_mae": 0.75,
+  "baseline_mae": 0.97,
+  "model_wape": 0.144,
+  "baseline_wape": 0.187,
+  "model_bias": -0.044,
+  "baseline_bias": 0.012,
+  "model_over_rate": 0.086,
+  "baseline_over_rate": 0.131,
   "mae_by_category": {
-    "bread": 2.62,
-    "cheese": 10.57,
-    "cooked_food": 5.34,
-    "egg": 3.59,
-    "fruit": 11.27,
-    "leafy_veg": 0.41,
-    "milk": 4.29,
-    "raw_meat": 9.15,
-    "raw_poultry": 17.98,
-    "raw_seafood": 3.28,
-    "sauce": 19.56,
-    "tofu": 4.23,
-    "vegetable": 7.14,
-    "yogurt": 2.86
+    "bread": 0.65,
+    "cheese": 1.85,
+    "cooked_food": 0.68,
+    "egg": 3.87,
+    "fruit": 0.84,
+    "leafy_veg": 0.66,
+    "milk": 0.82,
+    "raw_meat": 0.56,
+    "raw_poultry": 0.59,
+    "raw_seafood": 0.48,
+    "sauce": 3.29,
+    "tofu": 0.63,
+    "vegetable": 0.87,
+    "yogurt": 1.13
   },
+  "by_category": [
+    {
+      "category": "bread",
+      "n": 29,
+      "baseline_mae": 0.76,
+      "model_mae": 0.65
+    },
+    {
+      "category": "cheese",
+      "n": 4,
+      "baseline_mae": 3.75,
+      "model_mae": 1.85
+    },
+    {
+      "category": "cooked_food",
+      "n": 29,
+      "baseline_mae": 0.69,
+      "model_mae": 0.68
+    },
+    {
+      "category": "egg",
+      "n": 5,
+      "baseline_mae": 4.4,
+      "model_mae": 3.87
+    },
+    {
+      "category": "fruit",
+      "n": 26,
+      "baseline_mae": 1.04,
+      "model_mae": 0.84
+    },
+    {
+      "category": "leafy_veg",
+      "n": 158,
+      "baseline_mae": 1.09,
+      "model_mae": 0.66
+    },
+    {
+      "category": "milk",
+      "n": 11,
+      "baseline_mae": 1.73,
+      "model_mae": 0.82
+    },
+    {
+      "category": "raw_meat",
+      "n": 56,
+      "baseline_mae": 0.59,
+      "model_mae": 0.56
+    },
+    {
+      "category": "raw_poultry",
+      "n": 32,
+      "baseline_mae": 0.59,
+      "model_mae": 0.59
+    },
+    {
+      "category": "raw_seafood",
+      "n": 80,
+      "baseline_mae": 0.47,
+      "model_mae": 0.48
+    },
+    {
+      "category": "sauce",
+      "n": 3,
+      "baseline_mae": 2.67,
+      "model_mae": 3.29
+    },
+    {
+      "category": "tofu",
+      "n": 74,
+      "baseline_mae": 1.12,
+      "model_mae": 0.63
+    },
+    {
+      "category": "vegetable",
+      "n": 281,
+      "baseline_mae": 1.01,
+      "model_mae": 0.87
+    },
+    {
+      "category": "yogurt",
+      "n": 7,
+      "baseline_mae": 1.57,
+      "model_mae": 1.13
+    }
+  ],
   "use_model": true
 }

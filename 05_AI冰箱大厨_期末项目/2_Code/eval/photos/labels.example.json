@@ -1,0 +1,4 @@
+[
+  {"file": "p01.jpg", "items": ["番茄", "鸡蛋", "豆腐", "牛奶"], "allergens": ["蛋"]},
+  {"file": "p02.jpg", "items": ["猪肉", "青椒", "黄瓜"], "allergens": []}
+]

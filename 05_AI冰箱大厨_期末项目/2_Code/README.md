@@ -11,68 +11,81 @@ py -3.11 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env            # 可选：填 OPENAI_API_KEY 才能用拍照识别和 AI 解释
-python train/make_sample_data.py  # 生成模拟训练数据（只用来跑通流程）
-python train/train_model.py       # 训练剩余天数模型，并和基线比较
+python train/make_sample_data.py  # 生成合成数据（库存、购买/消耗/丢弃、订单）→ data/synthetic/
+python train/train_model.py       # 训练 XGBoost，并和保质期表比较 MAE
 python -m uvicorn app.main:app --port 8010
 ```
 
-- 页面：http://127.0.0.1:8010
-- API 文档（项目文档里的 API 列表截图）：http://127.0.0.1:8010/docs
-- 评估：`python eval/run_eval.py`（加 `--gpt-baseline` 会同时跑“直接问 GPT”的对比，需要 API Key），结果写到 `eval/results.md`
-- 每次请求的成本：`logs/cost_log.csv`（在 `.env` 里填 `PRICE_IN_PER_M` / `PRICE_OUT_PER_M` 后才会算出金额）
+- 页面：http://127.0.0.1:8010 （顶部“演示时钟”可以模拟过了几天）
+- API 文档：http://127.0.0.1:8010/docs
+- 评估：`python eval/run_eval.py`（加 `--gpt-baseline` 同时跑“直接问 GPT”的对比，需要 API Key），结果写到 `eval/results.md`
+- 日志：`logs/cost_log.csv`（每次请求成本）、`logs/orders.jsonl`（下单）、`logs/agent_runs.jsonl`（代理）
 
-不填 API Key 也能完整运行：手动输入食材代替拍照；问答直接返回检索到的资料原文；解释用模板句。
+不填 API Key 也能完整运行：手动输入食材代替拍照；问答返回检索到的资料原文；解释用模板句；代理用固定规则。
 
 ## 组件与负责人（追溯表里的 C）
 
 | 组件 | 功能 | 代码 | 负责人 |
 | --- | --- | --- | --- |
-| C1 冰箱建议 | F1 拍照识别 → 人工确认 → 推荐菜 | `app/routers/advise.py`、`app/services/vision.py`、`app/services/recipes.py` | （填写） |
-| C2 剩余天数预测 | F2 预测还能放几天，提醒先用 | `app/routers/predict.py`、`app/services/shelf.py`、`train/` | （填写） |
-| C3 保存问答 | F3 有出处的问答 + 拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | （填写） |
-| C4 档案与过敏规则 | F4 按过敏原排除菜 | `app/routers/profile.py`、`app/db.py`、`data/ingredients.csv` | （填写） |
-| C5 AI 代理 | F5 按目标自己选择工具、写报告、草拟购物清单（需批准） | `app/routers/agent.py`、`app/services/agent.py` | （填写） |
+| C1 识别 → 确认 → 库存 | 照片 → 食材清单（置信度、needs_review、过敏原标记）→ 用户确认 → 入库；用完了 / 扔掉了 | `app/routers/advise.py`（recognize）、`app/routers/inventory.py`、`app/services/vision.py`、`app/db.py` | （填写） |
+| C2 剩余天数 | 合成数据、XGBoost、保质期表基线 | `app/routers/predict.py`、`app/services/shelf.py`、`train/` | （填写） |
+| C3 推荐 + 过敏 | 临期优先评分、过敏过滤、2 道菜 + 来源 | `app/routers/advise.py`（recommend）、`app/services/recipes.py`、`app/services/fridge.py`、`app/routers/profile.py` | （填写） |
+| C4 保存问答 | RAG + 拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | （填写） |
+| C5 下单 + 代理 | 上限 / 确认 / 撤销、模拟平台；AI 代理 | `app/routers/order.py`、`app/services/grocery.py`、`app/routers/agent.py`、`app/services/agent.py` | （填写） |
 | 共用 | 成本记录、契约、页面 | `app/cost.py`、`app/schemas.py`、`app/main.py`、`static/index.html` | （填写） |
-| 评估 | M1–M4 | `eval/` | （填写） |
+| 评估 | M1–M6 | `eval/` | （填写） |
 
 ## 端点
 
-| 方法 | 路径 | 组件 | 说明 |
-| --- | --- | --- | --- |
-| POST | `/profile` | C4 | 保存用户过敏原 |
-| GET | `/profile/{user_id}` | C4 | 读取档案 |
-| POST | `/advise/recognize` | C1 | 照片（或手动输入）→ 食材 + 置信度 + `needs_review` |
-| POST | `/advise/recommend` | C1 + C2 + C4 | 确认后的食材 → 先用哪些 + 2 道菜（已排除过敏菜） |
-| POST | `/predict` | C2 | 每样食材剩余天数 + 范围，标明用的是模型还是基线 |
-| POST | `/ask` | C3 | 保存问答，返回出处；超出范围或无依据时 `refused: true` |
-| POST | `/agent/run` | C5 | 目标 + 确认后的食材 → 工具调用过程、报告、待批准动作 |
-| POST | `/agent/approve` | C5 | 批准 / 驳回购物清单草案 |
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST / GET | `/profile`、`/profile/{user_id}` | 过敏原 + 每周下单上限 |
+| POST | `/advise/recognize` | 照片（或手动输入）→ 每行：置信度、类别、过敏原、是否命中、`needs_review` |
+| POST | `/inventory` | 用户确认后的食材入库 |
+| GET | `/inventory/{user_id}?today=` | 在库食材 + 剩余天数（按剩余天数排序） |
+| POST | `/inventory/{id}/status` | 用完了 / 扔掉了（扔掉同时写 `discard_events`） |
+| DELETE | `/inventory/{user_id}` | 清空库存（演示用） |
+| POST | `/predict` | 剩余天数 + 范围，标明 XGBoost 还是保质期表 |
+| POST | `/advise/recommend` | 库存 → 临期提醒 + 2 道菜；`today` 可模拟过了几天 |
+| POST | `/ask` | 保存问答，返回出处；无依据 `refused: true` |
+| POST | `/order/draft` | 缺的食材 → 订单草案（检查每周上限） |
+| POST | `/order/{id}/confirm` | 带确认金额下单（金额不一致 / 超上限 → 409） |
+| POST | `/order/{id}/cancel` | 撤销（草案直接作废；已下单 30 分钟内可撤销） |
+| GET | `/order/list/{user_id}` | 订单记录 |
+| POST | `/agent/run`、`/agent/approve` | AI 代理；下单需用户确认 |
 
-## 安全机制（评分 B2）
+## 推荐评分（代码规则）
 
-- **人工确认**：识别结果置信度 < 0.7 或命中过敏原时 `needs_review: true`，页面要求用户勾选确认后才推荐。
-- **防幻觉食材**：视觉模型只能从食材目录里选，目录外的名字直接丢弃；手动输入目录外的食材返回 422。
-- **拒答规则**：问题里没有资料库认识的食材 / 过敏原词，或检索相似度低于阈值 → 回答“不确定”。
-- **过敏规则由代码判断**：查 `data/ingredients.csv` 的过敏原，含用户过敏原的菜直接排除，不交给 LLM。
-- **模型只在比基线好时才用**：`train_model.py` 比较 MAE，模型不如基线就继续用保质期表。
-- **过期食材**：剩余天数 < 0 的食材不参与推荐，并提醒检查后丢弃。
-- **代理的数值依据限制**：报告里出现工具结果之外的数字 → 不采用，换成模板报告。
-- **批准关口**：代理只生成购物清单草案，`/agent/approve` 批准后才生效。
-- **执行记录**：每次代理运行的工具调用、输入输出、批准记录写入 `logs/agent_runs.jsonl`。
+```
+得分 = 2.0 × 临期度 + 1.0 × 覆盖率 − 0.3 × 缺几样      临期度 = Σ 1 / (1 + 剩余天数)
+```
+已过期食材不参与；含用户过敏原的菜直接排除；返回前 2 道。
+
+## 安全机制
+
+- **人工确认**：置信度 < 0.7 或命中过敏原的行 `needs_review: true`，页面默认不勾选，用户确认后才入库。
+- **防幻觉食材**：视觉模型只能从食材目录里选；手动输入目录外的食材返回 422。
+- **过敏规则由代码判断**：查 `data/ingredients.csv`，含用户过敏原的菜直接排除。
+- **模型只在比基线好时才用**；XGBoost 预测 40% 分位数，故意少高估。
+- **过期食材**：不参与推荐，并提醒检查后丢弃。
+- **下单三道关**：每周上限 → 带金额确认 → 30 分钟内可撤销；只有本人能确认 / 撤销。
+- **拒答规则**：问答没有依据 → “不确定”。
+- **代理**：报告里有工具结果之外的数字 → 换成模板报告；下单只生成草案。
+- **执行记录**：成本、订单、代理运行全部写日志。
 
 ## 代码来源（提交要求）
 
 | 来源 | 文件 |
 | --- | --- |
 | 基于课程代码 | FastAPI 结构（路由器、Pydantic 契约、`include_router` 后再挂静态文件）参考课程 `fastapi_practice`；RAG 思路参考课程 `ai-rag`；“模型只在优于基线时使用”参考课程 Model Serving 讲义 |
-| 自行编写 | `app/` 下全部代码、`train/`、`eval/`、`static/index.html`、`data/recipes.json`（家常菜，团队自编） |
-| 外部开源（库） | FastAPI、Pydantic、scikit-learn、pandas、OpenAI Python SDK（见 `requirements.txt`） |
+| 自行编写 | `app/` 下全部代码、`train/`（合成数据模拟器、XGBoost 训练）、`eval/`、`static/index.html`、`data/recipes.json`（家常菜，团队自编）、`data/grocery_prices_MOCK.csv`（模拟价格） |
+| 外部开源（库） | FastAPI、Pydantic、XGBoost、scikit-learn、pandas、OpenAI Python SDK（见 `requirements.txt`） |
 | 编写时使用了 AI 编程助手 | 代码骨架由 AI 编程助手生成，组员审阅、修改并负责讲解（如需注明请保留这一行） |
 
 ## 还要补的（交之前）
 
-1. **真实数据（M2）**：`data/sample_items_SYNTHETIC.csv` 是按假设规则生成的模拟数据，只能证明流程跑得通，**不能当效果证明**。组员记录 2–3 周的真实食材（类别、存放、开封、购买日、哪天坏掉 / 扔掉），存成同样列名的 CSV，再运行 `python train/train_model.py 你的文件.csv`。
-2. **核对资料（C3）**：`docs/` 和 `data/shelf_life.csv` 里的天数是草稿，提交前对照权威来源（如 USDA FoodKeeper）核实，并在文档里写上来源链接。
-3. **M1 怎么评估**：组员拍 20 张左右冰箱照片放到 `eval/photos/`，在 `eval/photos/labels.json` 里写上每张的真实食材，再统计识别的准确率 / 召回率（可在 `run_eval.py` 里补一个 `eval_vision()`）。
-4. **成本**：在 `.env` 填上当前单价，跑几次拍照识别，从 `logs/cost_log.csv` 取平均每次请求成本，写进项目文档。
-5. 把上面表格的“负责人”填上；每个人要能讲清自己负责的代码。
+1. **M1 识别评估**：组员拍 10–20 张冰箱照片放到 `eval/photos/`，按 `labels.example.json` 写 `labels.json`（每张的真实食材 + 过敏原），填好 `.env` 的 API Key 后运行 `python eval/run_eval.py --gpt-baseline`，就会得到本系统和直接问 GPT 的精确率 / 召回率对比。
+2. **痛点证据**：问卷 / 访谈（单人家庭每周扔几次食材），放进项目文档第 02 节。
+3. **核对资料（C4）**：`docs/` 和 `data/shelf_life.csv` 的天数对照权威来源（如 USDA FoodKeeper）核实，写上来源链接。
+4. **成本**：在 `.env` 填单价，跑几次拍照识别和代理，从 `logs/cost_log.csv` 取平均值。
+5. 上面表格的“负责人”填上；每个人要能讲清自己负责的代码。

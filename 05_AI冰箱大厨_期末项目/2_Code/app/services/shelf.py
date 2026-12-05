@@ -1,7 +1,7 @@
-"""C2 剩余天数预测：基线（保质期表）+ 模型（GradientBoosting）。
+"""C2 剩余天数预测：基线（保质期表）+ XGBoost 模型。
 
 规则（来自设计文档）：只有模型在验证集上的 MAE 小于基线 MAE，才用模型；否则用基线。
-预测的“总可用天数”减去“已放天数” = 剩余天数。全部由代码计算。
+预测的“总可用天数”（从购买日算起）减去“已放天数” = 剩余天数。全部由代码计算，不用 LLM。
 """
 import csv
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = ROOT / "models" / "remaining_days.joblib"
 META_PATH = ROOT / "models" / "remaining_days.meta.json"
+FEATURES = ["category", "storage", "opened", "open_delay", "month", "baseline_days"]
 
 
 @lru_cache
@@ -43,24 +44,33 @@ def _model():
     return joblib.load(MODEL_PATH), meta
 
 
-def features(category: str, storage: str, opened: bool, baseline_days: float) -> dict:
-    return {"category": category, "storage": storage, "opened": int(opened), "baseline_days": baseline_days}
+def reload_model() -> None:
+    _model.cache_clear()
 
 
-def predict(category: str, storage: str, opened: bool, purchase_date: date, today: date) -> dict:
+def features(category: str, storage: str, opened: bool, open_delay: int, month: int, baseline_days: float) -> dict:
+    """open_delay：购买后第几天开封（没开封 = -1）；month：购买月份（夏天冰箱开关频繁，坏得快）。"""
+    return {"category": category, "storage": storage, "opened": int(opened), "open_delay": open_delay,
+            "month": month, "baseline_days": baseline_days}
+
+
+def predict(category: str, storage: str, opened: bool, purchase_date: date, today: date,
+            opened_date: date | None = None) -> dict:
     days_since = (today - purchase_date).days
     base_total = baseline_total_days(category, storage, opened)
+    open_delay = -1 if not opened else max(0, (opened_date - purchase_date).days) if opened_date else 0
     model, meta = _model()
     if model is not None:
         import pandas as pd
-        total = float(model.predict(pd.DataFrame([features(category, storage, opened, base_total)]))[0])
+        x = pd.DataFrame([features(category, storage, opened, open_delay, purchase_date.month, base_total)])
+        total = float(model.predict(x[FEATURES])[0])
         mae = meta.get("mae_by_category", {}).get(category, meta["model_mae"])
         method = "model"
     else:
         total = base_total
         mae = max(1.0, base_total * 0.2)  # 没有模型时：按保质期的 20% 给一个保守范围
         method = "baseline"
-    remaining = round(total - days_since, 1)
+    remaining = round(total - days_since, 1) + 0.0  # + 0.0 去掉 -0.0
     return {
         "remaining_days": remaining,
         "low": round(max(0.0, remaining - mae), 1),

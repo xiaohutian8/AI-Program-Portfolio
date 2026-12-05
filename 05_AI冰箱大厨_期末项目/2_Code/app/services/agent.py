@@ -2,7 +2,7 @@
 
 原则（和老师范例一致）：
 - 数值只由工具产出；LLM 只负责选工具、写报告。报告里出现工具结果之外的数字 → 退回模板报告。
-- “加入购物清单”这类动作只生成草案，必须用户批准（/agent/approve）后才生效。
+- 下单这类动作只生成草案（含每周上限检查），必须用户确认（/agent/approve）后才下单，下单后 30 分钟内可撤销。
 - 每次运行的工具调用、输入输出、批准记录都写进 logs/agent_runs.jsonl，可审计、可复现。
 - 没有 OPENAI_API_KEY 时用固定规则规划（rule_fallback），流程照样跑通。
 """
@@ -14,7 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from app import db
-from app.services import catalog, llm, rag, recipes, shelf
+from app.services import fridge, grocery, llm, rag, recipes
 
 LOG_PATH = Path(__file__).resolve().parents[2] / "logs" / "agent_runs.jsonl"
 MAX_STEPS = 6
@@ -32,7 +32,7 @@ TOOL_SPECS = [
         "parameters": {"type": "object", "properties": {}, "required": []}}},
     {"type": "function", "function": {
         "name": "recommend_dishes",
-        "description": "按食材覆盖率和快过期食材给菜打分，自动排除含用户过敏原的菜。需要先调用 predict_remaining。",
+        "description": "按临期优先规则给菜打分（临期度×2 + 覆盖率 − 0.3×缺几样），自动排除含用户过敏原的菜。需要先调用 predict_remaining。",
         "parameters": {"type": "object", "properties": {"top_n": {"type": "integer", "minimum": 1, "maximum": 3}},
                        "required": []}}},
     {"type": "function", "function": {
@@ -41,7 +41,7 @@ TOOL_SPECS = [
         "parameters": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}}},
     {"type": "function", "function": {
         "name": "draft_shopping_list",
-        "description": "为某道推荐菜生成缺少食材的购物清单草案。草案需要用户批准才会生效。",
+        "description": "为某道推荐菜缺的食材生成生鲜平台下单草案（含价格、每周上限检查）。草案需要用户确认才会下单。",
         "parameters": {"type": "object", "properties": {"dish_name": {"type": "string"}}, "required": ["dish_name"]}}},
 ]
 
@@ -49,7 +49,7 @@ SYSTEM = (
     "你是 AI 冰箱大厨的代理。根据用户目标，调用工具完成任务：先读档案、算剩余天数、再推荐菜；"
     "如果推荐的第一道菜缺食材，就生成购物清单草案。用户问保存问题时调用 ask_storage。"
     "全部工具调用完成后，用简体中文写一份 3-5 句的报告。"
-    "报告里的所有数字都必须来自工具结果，不能自己估算；不要说购物清单已经下单，它需要用户批准。"
+    "报告里的所有数字都必须来自工具结果，不能自己估算；不要说已经下单，下单草案需要用户确认。"
     "如果 predict_remaining 返回了 expired（已过期）的食材，报告第一句必须提醒用户检查后丢弃、不要食用。"
 )
 
@@ -58,7 +58,7 @@ class Context:
     """一次运行的状态：确认后的食材、工具结果、待批准动作。"""
 
     def __init__(self, user_id: str, items: list[dict], today: date):
-        self.user_id, self.items, self.today = user_id, items, today
+        self.user_id, self.items, self.today = user_id, fridge.resolve_items(user_id, items), today
         self.remaining: dict[str, float] = {}
         self.dishes: list[dict] = []
         self.pending: dict | None = None
@@ -70,14 +70,9 @@ def _tool_get_profile(ctx: Context, **_):
 
 def _tool_predict_remaining(ctx: Context, **_):
     out = []
-    for it in ctx.items:
-        cat = it.get("category") or catalog.category_of(it["name"])
-        if cat is None:
-            out.append({"name": it["name"], "error": "未知食材，跳过"})
-            continue
-        p = shelf.predict(cat, it.get("storage", "fridge"), it.get("opened", False), it["purchase_date"], ctx.today)
-        ctx.remaining[it["name"]] = p["remaining_days"]
-        out.append({"name": it["name"], **p})
+    for name, p in fridge.remaining_days(ctx.items, ctx.today).items():
+        ctx.remaining[name] = p["remaining_days"]
+        out.append({"name": name, **p})
     return {"results": sorted(out, key=lambda r: r.get("remaining_days", 999)),
             "expired": sorted(n for n, d in ctx.remaining.items() if d < 0),
             "use_first": sorted([n for n, d in ctx.remaining.items() if 0 <= d <= recipes.SOON_DAYS],
@@ -87,12 +82,11 @@ def _tool_predict_remaining(ctx: Context, **_):
 def _tool_recommend_dishes(ctx: Context, top_n: int = 2, **_):
     if not ctx.remaining:
         return {"error": "请先调用 predict_remaining"}
-    usable = {n for n, d in ctx.remaining.items() if d >= 0}  # 已过期的食材不参与推荐
-    soon = {n for n in usable if ctx.remaining[n] <= recipes.SOON_DAYS}
-    top, excluded = recipes.rank(usable, soon, set(db.load_allergens(ctx.user_id)), top_n=top_n)
+    usable = {n: d for n, d in ctx.remaining.items() if d >= 0}  # 已过期的食材不参与推荐
+    top, excluded = recipes.rank(usable, set(db.load_allergens(ctx.user_id)), top_n=top_n)
     ctx.dishes = top
     return {"dishes": [{"name": d["recipe"]["name"], "uses": d["have"], "uses_soon": d["soon"],
-                        "missing": sorted(set(d["recipe"]["ingredients"]) - set(d["have"])), "score": d["score"]}
+                        "missing": d["missing"], "score": d["score"]}
                        for d in top],
             "excluded_for_allergy": excluded, "excluded_count": len(excluded)}
 
@@ -109,8 +103,12 @@ def _tool_draft_shopping_list(ctx: Context, dish_name: str = "", **_):
     missing = sorted(set(recipe["ingredients"]) - {n for n, d in ctx.remaining.items() if d >= 0})
     if not missing:
         return {"dish_name": dish_name, "missing": [], "status": "not_needed"}
-    ctx.pending = {"type": "shopping_list", "dish_name": dish_name, "items": missing, "status": "pending_approval"}
-    return {"dish_name": dish_name, "missing": missing, "status": "pending_approval"}
+    order = grocery.draft(ctx.user_id, missing, dish_name)
+    ctx.pending = {"type": "order", "order_id": order["id"], "dish_name": dish_name, "items": missing,
+                   "total": order["total"], "weekly_budget": order["weekly_budget"],
+                   "spent_before": order["spent_before"], "status": order["status"]}
+    return {"dish_name": dish_name, "missing": missing, "order_id": order["id"], "total": order["total"],
+            "weekly_budget": order["weekly_budget"], "status": order["status"]}
 
 
 TOOLS = {
@@ -156,7 +154,11 @@ def _template_report(ctx: Context, steps: list) -> str:
     if rec.get("excluded_for_allergy"):
         parts.append(f"因过敏已排除 {len(rec['excluded_for_allergy'])} 道菜。")
     if ctx.pending:
-        parts.append(f"做{ctx.pending['dish_name']}还缺{'、'.join(ctx.pending['items'])}，已生成购物清单草案，等你批准。")
+        p = ctx.pending
+        if p["status"] == "over_budget":
+            parts.append(f"做{p['dish_name']}还缺{'、'.join(p['items'])}，共 {p['total']} 韩元，超出每周上限 {p['weekly_budget']}，没有生成可确认的订单。")
+        else:
+            parts.append(f"做{p['dish_name']}还缺{'、'.join(p['items'])}，已生成下单草案（{p['total']} 韩元），等你确认。")
     ask = next((s["result"] for s in steps if s["tool"] == "ask_storage"), None)
     if ask:
         parts.append(f"保存问题：{ask['answer']}")
@@ -200,7 +202,7 @@ def _plan_with_rules(ctx: Context, goal: str, steps: list) -> None:
         _call_tool(ctx, "ask_storage", {"question": goal}, steps)
 
 
-def run(user_id: str, goal: str, items: list[dict], today: date | None = None) -> dict:
+def run(user_id: str, goal: str, items: list[dict] | None, today: date | None = None) -> dict:
     ctx = Context(user_id, items, today or date.today())
     steps: list = []
     report = _plan_with_llm(ctx, goal, steps)
@@ -226,7 +228,14 @@ def approve(run_id: str, approved: bool) -> dict:
     rec = RUNS.get(run_id)
     if rec is None or rec["pending_action"] is None:
         return {"run_id": run_id, "status": "no_pending_action"}
-    rec["pending_action"]["status"] = "approved" if approved else "rejected"
+    p = rec["pending_action"]
+    try:  # 批准 = 用户确认下单（带上草案金额）；驳回 = 作废草案
+        order = grocery.confirm(p["order_id"], rec["user_id"], p["total"]) if approved \
+            else grocery.cancel(p["order_id"], rec["user_id"])
+        p["status"] = order["status"]
+        p["cancel_deadline"] = order.get("cancel_deadline")
+    except grocery.OrderError as e:
+        p["status"], p["error"] = "failed", str(e)
     _log({"run_id": run_id, "ts": datetime.now().isoformat(timespec="seconds"), "event": "approval",
           "status": rec["pending_action"]["status"]})
     return {"run_id": run_id, "status": rec["pending_action"]["status"], "action": rec["pending_action"]}

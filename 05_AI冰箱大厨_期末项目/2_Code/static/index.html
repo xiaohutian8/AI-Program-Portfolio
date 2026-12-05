@@ -5,175 +5,297 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>AI 冰箱大厨</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#667085; --brand:#1f7a5c; --warn:#b54708; --bad:#b42318; --line:#e4e7ec; }
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#667085; --brand:#1f7a5c; --warn:#b54708; --bad:#b42318; --line:#e4e7ec; --soft:#ecfdf3; }
   * { box-sizing:border-box }
   body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,"Microsoft YaHei",sans-serif; }
-  header { background:var(--brand); color:#fff; padding:16px 20px; }
-  header h1 { margin:0; font-size:20px } header p { margin:4px 0 0; opacity:.85; font-size:13px }
-  main { max-width:900px; margin:0 auto; padding:16px; display:grid; gap:14px }
+  header { background:var(--brand); color:#fff; padding:14px 20px; position:sticky; top:0; z-index:5 }
+  header h1 { margin:0; font-size:20px } header p { margin:4px 0 0; opacity:.9; font-size:13px }
+  .clock { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:13px }
+  .clock input { padding:4px 6px; border-radius:6px; border:0 } .clock button { background:#fff; color:var(--brand); padding:4px 10px }
+  main { max-width:960px; margin:0 auto; padding:16px; display:grid; gap:14px }
   section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px }
-  h2 { margin:0 0 10px; font-size:16px } .tag { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:99px; padding:1px 8px; margin-left:6px }
-  label { font-size:13px; color:var(--muted) } input[type=text], select, input[type=date] { padding:7px 9px; border:1px solid var(--line); border-radius:8px; font-size:14px }
+  h2 { margin:0 0 10px; font-size:16px } .tag { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:99px; padding:1px 8px; margin-left:6px; font-weight:400 }
+  label { font-size:13px; color:var(--muted) } input[type=text], input[type=number], select, input[type=date] { padding:7px 9px; border:1px solid var(--line); border-radius:8px; font-size:14px }
   button { background:var(--brand); color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer }
-  button.secondary { background:#eef2f6; color:var(--ink) }
+  button.secondary { background:#eef2f6; color:var(--ink) } button.danger { background:var(--bad) } button:disabled { opacity:.45; cursor:not-allowed }
+  button.small { padding:4px 9px; font-size:12px }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:8px 0 }
-  table { width:100%; border-collapse:collapse; font-size:14px } td, th { border-bottom:1px solid var(--line); padding:6px; text-align:left }
-  .warn { color:var(--warn) } .bad { color:var(--bad) } .muted { color:var(--muted); font-size:13px }
-  .dish { border:1px solid var(--line); border-radius:10px; padding:10px; margin:8px 0 }
+  .scroll { overflow-x:auto }
+  table { width:100%; border-collapse:collapse; font-size:14px } td, th { border-bottom:1px solid var(--line); padding:6px; text-align:left; white-space:nowrap }
+  .warn { color:var(--warn) } .bad { color:var(--bad) } .ok { color:var(--brand) } .muted { color:var(--muted); font-size:13px }
+  .dish { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0 }
   .pill { display:inline-block; background:#fef0c7; color:#93370d; border-radius:99px; padding:1px 8px; font-size:12px; margin:2px }
+  .pill.red { background:#fee4e2; color:var(--bad) } .pill.green { background:var(--soft); color:var(--brand) }
+  .bar { height:6px; border-radius:3px; background:#eef2f6; overflow:hidden; width:90px; display:inline-block; vertical-align:middle }
+  .bar > i { display:block; height:100% }
+  .box { background:#f9fafb; border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-top:8px }
 </style>
 </head>
 <body>
 <header>
   <h1>AI 冰箱大厨</h1>
-  <p>拍一张冰箱照片 → 确认食材 → 知道先用什么、今晚做什么</p>
+  <p>拍照识别 → 确认入库 → 预测剩余天数 → 临期优先推荐 → 有依据的保存问答 → 缺的食材下单（确认 / 撤销）</p>
+  <div class="clock">演示时钟：假设今天是 <input id="today" type="date" />
+    <button onclick="shiftDay(1)">+1 天</button><button onclick="shiftDay(3)">+3 天</button><button onclick="resetDay()">回到今天</button>
+    <span id="clockMsg"></span></div>
 </header>
 <main>
   <section>
-    <h2>① 我的档案 <span class="tag">C4 · POST /profile</span></h2>
-    <div class="row"><label>用户名</label><input id="uid" type="text" value="demo_user" /></div>
+    <h2>① 我的档案 <span class="tag">POST /profile</span></h2>
+    <div class="row"><label>用户名</label><input id="uid" type="text" value="demo_user" />
+      <label>每周下单上限（韩元）</label><input id="budget" type="number" value="30000" step="1000" style="width:110px" /></div>
     <div class="row" id="allergens"></div>
     <button onclick="saveProfile()">保存档案</button> <span id="profileMsg" class="muted"></span>
   </section>
 
   <section>
-    <h2>② 识别冰箱食材 <span class="tag">C1 · POST /advise/recognize</span></h2>
+    <h2>② 识别冰箱食材 → 用户确认 → 入库 <span class="tag">POST /advise/recognize → POST /inventory</span></h2>
     <div class="row"><label>冰箱照片</label><input id="photo" type="file" accept="image/*" /></div>
-    <div class="row"><label>或手动输入</label><input id="manual" type="text" style="flex:1" placeholder="用逗号分隔，如：番茄,鸡蛋,菠菜" /></div>
+    <div class="row"><label>或手动输入</label><input id="manual" type="text" style="flex:1" placeholder="用逗号分隔，如：猪肉,青椒,豆腐" /></div>
     <button onclick="recognize()">识别</button> <span id="recMsg" class="muted"></span>
     <div id="review"></div>
   </section>
 
   <section>
-    <h2>③ 确认后推荐 <span class="tag">C1 + C2 · POST /advise/recommend</span></h2>
-    <p class="muted">请先在上面勾选确认食材（AI 只给建议，最后由你确认）。</p>
-    <button onclick="recommend()">确认并推荐</button>
+    <h2>③ 我的冰箱库存 · 剩余天数 <span class="tag">GET /inventory · XGBoost + 保质期表</span></h2>
+    <div class="row"><button class="secondary" onclick="loadInventory()">刷新</button>
+      <button class="secondary" onclick="clearInventory()">清空库存（演示用）</button><span id="invMsg" class="muted"></span></div>
+    <div id="inventory" class="scroll"></div>
+  </section>
+
+  <section>
+    <h2>④ 今晚做什么（临期优先 2 道） <span class="tag">POST /advise/recommend</span></h2>
+    <p class="muted">得分 = 2 × 临期度 + 覆盖率 − 0.3 × 缺几样；临期度 = Σ 1 /（1 + 剩余天数）。含你过敏原的菜由代码直接排除。</p>
+    <button onclick="recommend()">按库存推荐</button>
     <div id="result"></div>
   </section>
 
   <section>
-    <h2>④ AI 代理 <span class="tag">C5 · POST /agent/run</span></h2>
-    <p class="muted">说出目标，代理自己决定调用哪些工具；需要买东西时只生成草案，等你批准。</p>
-    <div class="row"><input id="goal" type="text" style="flex:1" value="今晚做什么？" /><button onclick="runAgent()">交给代理</button></div>
-    <div id="agentOut"></div>
+    <h2>⑤ 缺的食材下单（模拟生鲜平台） <span class="tag">POST /order/draft → confirm → cancel</span></h2>
+    <p class="muted">三道关：每周上限检查 → 你确认金额后才下单 → 下单后 30 分钟内可撤销。</p>
+    <div id="order"><p class="muted">在④里点“缺的食材去下单”。</p></div>
+    <div id="orders" class="scroll"></div>
   </section>
 
   <section>
-    <h2>⑤ 保存问答 <span class="tag">C3 · POST /ask</span></h2>
+    <h2>⑥ 保存问答 <span class="tag">POST /ask · RAG</span></h2>
     <div class="row"><input id="q" type="text" style="flex:1" value="开封的牛奶冷藏能放多久？" /><button onclick="ask()">提问</button></div>
     <div id="answer"></div>
   </section>
-  <p class="muted">接口文档：<a href="/docs">/docs</a>　每次请求的成本记录在 logs/cost_log.csv</p>
+
+  <section>
+    <h2>⑦ AI 代理（把目标交给它） <span class="tag">POST /agent/run</span></h2>
+    <p class="muted">代理自己决定调用哪些工具；需要下单时只生成草案，等你确认。</p>
+    <div class="row"><input id="goal" type="text" style="flex:1" value="今晚做什么？" /><button onclick="runAgent()">交给代理</button></div>
+    <div id="agentOut"></div>
+  </section>
+  <p class="muted">接口文档：<a href="/docs">/docs</a>　成本：logs/cost_log.csv　下单记录：logs/orders.jsonl　代理记录：logs/agent_runs.jsonl</p>
 </main>
 
 <script>
 const ALLERGENS = ["蛋","乳制品","甲壳类","鱼类","大豆","麸质","花生"];
-document.getElementById("allergens").innerHTML = ALLERGENS.map(a =>
-  `<label><input type="checkbox" value="${a}"> ${a}</label>`).join("");
 const $ = id => document.getElementById(id);
-const today = new Date().toISOString().slice(0,10);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const iso = d => d.toISOString().slice(0,10);
+const realToday = iso(new Date());
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const STORAGE = { fridge:"冷藏", freezer:"冷冻", pantry:"常温" };
+const STATUS = { pending_confirm:"待确认", over_budget:"超出上限", confirmed:"已下单", cancelled:"已撤销" };
+$("allergens").innerHTML = ALLERGENS.map(a => `<label><input type="checkbox" value="${a}"> ${a}</label>`).join("");
+$("today").value = realToday;
+const today = () => $("today").value || realToday;
+const uid = () => $("uid").value.trim();
 
-async function call(url, opts) {
+function shiftDay(n) { const d = new Date(today()); d.setDate(d.getDate() + n); $("today").value = iso(d); onClock(); }
+function resetDay() { $("today").value = realToday; onClock(); }
+$("today").addEventListener("change", onClock);
+function onClock() {
+  const diff = Math.round((new Date(today()) - new Date(realToday)) / 864e5);
+  $("clockMsg").textContent = diff ? `（模拟：${diff > 0 ? "过了" : "倒退"} ${Math.abs(diff)} 天）` : "";
+  loadInventory(); if ($("result").innerHTML) recommend();
+}
+
+async function call(url, opts = {}) {
+  if (opts.json) { opts = { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(opts.json) }; }
   const r = await fetch(url, opts);
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.detail ? JSON.stringify(body.detail) : r.statusText);
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || r.statusText));
   return { body, cost: r.headers.get("X-Cost-USD") };
 }
 
+async function loadProfile() {
+  try {
+    const { body: p } = await call(`/profile/${encodeURIComponent(uid())}`);
+    $("budget").value = p.weekly_budget;
+    document.querySelectorAll("#allergens input").forEach(i => i.checked = p.allergens.includes(i.value));
+  } catch (e) {}
+}
 async function saveProfile() {
   const allergens = [...document.querySelectorAll("#allergens input:checked")].map(i => i.value);
   try {
-    await call("/profile", { method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ user_id: $("uid").value, allergens }) });
-    $("profileMsg").textContent = `已保存：${allergens.join("、") || "无过敏原"}`;
+    await call("/profile", { json: { user_id: uid(), allergens, weekly_budget: Number($("budget").value) } });
+    $("profileMsg").textContent = `已保存：过敏原 ${allergens.join("、") || "无"}；每周上限 ${Number($("budget").value).toLocaleString()} 韩元`;
   } catch (e) { $("profileMsg").textContent = "保存失败：" + e.message; }
 }
 
+let recSource = "manual";
 async function recognize() {
   const fd = new FormData();
-  fd.append("user_id", $("uid").value);
+  fd.append("user_id", uid());
   if ($("photo").files[0]) fd.append("photo", $("photo").files[0]);
   if ($("manual").value.trim()) fd.append("manual", $("manual").value.trim());
   $("recMsg").textContent = "识别中…";
   try {
-    const { body: r } = await call("/advise/recognize", { method:"POST", body: fd });
-    $("recMsg").textContent = `来源：${r.source === "manual" ? "手动输入" : "视觉模型"}`;
+    const { body: r, cost } = await call("/advise/recognize", { method:"POST", body: fd });
+    recSource = r.source === "manual" ? "manual" : "photo";
+    $("recMsg").textContent = `来源：${r.source === "manual" ? "手动输入" : "视觉模型"}　成本 $${cost}`;
     const warn = r.needs_review
-      ? `<p class="warn">⚠ 需要确认：${r.allergens_found.length ? "命中你的过敏原（" + esc(r.allergens_found.join("、")) + "）" : "有识别不确定的食材"}，请检查后再勾选。</p>` : "";
-    $("review").innerHTML = warn + `<table><tr><th>确认</th><th>食材</th><th>置信度</th><th>购买日期</th><th>存放</th><th>已开封</th></tr>` +
-      r.ingredients.map(i => `<tr data-name="${esc(i.name)}">
-        <td><input type="checkbox" ${i.confidence >= 0.7 ? "checked" : ""}></td>
+      ? `<p class="warn">⚠ 有 ${r.ingredients.filter(i => i.needs_review).length} 行需要你确认（置信度低于 0.7 或含你的过敏原），默认不勾选。</p>` : "";
+    $("review").innerHTML = warn + `<div class="scroll"><table><tr><th>确认</th><th>食材</th><th>置信度</th><th>过敏原</th><th>购买日期</th><th>存放</th><th>已开封</th></tr>` +
+      r.ingredients.map(i => `<tr data-name="${esc(i.name)}" data-conf="${i.confidence}">
+        <td><input type="checkbox" class="ok" ${i.needs_review ? "" : "checked"}></td>
         <td>${esc(i.name)}</td>
         <td class="${i.confidence < 0.7 ? "warn" : ""}">${i.confidence.toFixed(2)}</td>
-        <td><input type="date" value="${today}"></td>
+        <td>${i.allergens.map(a => `<span class="pill ${i.allergen_hit ? "red" : ""}">${esc(a)}</span>`).join("") || "—"}</td>
+        <td><input type="date" value="${today()}"></td>
         <td><select><option value="fridge">冷藏</option><option value="freezer">冷冻</option><option value="pantry">常温</option></select></td>
-        <td><input type="checkbox" class="opened"></td></tr>`).join("") + "</table>";
+        <td><input type="checkbox" class="opened"></td></tr>`).join("") + "</table></div>" +
+      `<div class="row"><button onclick="saveInventory()">确认并存入库存</button><span id="saveMsg" class="muted"></span></div>`;
   } catch (e) { $("recMsg").textContent = "识别失败：" + e.message; }
 }
 
-function confirmedItems() {
-  return [...document.querySelectorAll("#review tr[data-name]")]
-    .filter(tr => tr.querySelector("input[type=checkbox]").checked)
-    .map(tr => ({ name: tr.dataset.name, purchase_date: tr.querySelector("input[type=date]").value,
-                  storage: tr.querySelector("select").value, opened: tr.querySelector(".opened").checked }));
-}
-
-const TOOL_NAMES = { get_profile:"读取过敏档案", predict_remaining:"计算剩余天数", recommend_dishes:"推荐菜",
-                     ask_storage:"查保存方法", draft_shopping_list:"生成购物清单草案" };
-
-async function runAgent() {
-  const items = confirmedItems();
-  if (!items.length) { $("agentOut").innerHTML = `<p class="bad">请先在②识别并勾选食材。</p>`; return; }
-  $("agentOut").innerHTML = `<p class="muted">代理运行中…</p>`;
+async function saveInventory() {
+  const items = [...document.querySelectorAll("#review tr[data-name]")]
+    .filter(tr => tr.querySelector(".ok").checked)
+    .map(tr => ({ name: tr.dataset.name, confidence: Number(tr.dataset.conf),
+                  purchase_date: tr.querySelector("input[type=date]").value, storage: tr.querySelector("select").value,
+                  opened: tr.querySelector(".opened").checked }));
+  if (!items.length) { $("saveMsg").textContent = "请至少勾选一样。"; return; }
   try {
-    const { body: r, cost } = await call("/agent/run", { method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ user_id: $("uid").value, goal: $("goal").value, items }) });
-    const steps = r.steps.map((s, i) => `<li>${i + 1}. ${esc(TOOL_NAMES[s.tool] || s.tool)} <span class="muted">${s.ms} ms</span></li>`).join("");
-    const pend = r.pending_action;
-    $("agentOut").innerHTML =
-      `<p class="muted">规划方式：${esc(r.planner)}</p><ol style="padding-left:18px;list-style:none">${steps}</ol>` +
-      `<div class="dish"><b>代理报告</b><div>${esc(r.report)}</div></div>` +
-      (pend ? `<div class="dish" id="approval"><b>待批准：</b>购物清单（${esc(pend.dish_name)}）—— ${esc(pend.items.join("、"))}
-               <div class="row"><button onclick="approve('${r.run_id}', true)">批准</button>
-               <button class="secondary" onclick="approve('${r.run_id}', false)">驳回</button></div></div>` : "") +
-      `<p class="muted">本次请求成本：$${cost}　运行记录：logs/agent_runs.jsonl（${esc(r.run_id)}）</p>`;
-  } catch (e) { $("agentOut").innerHTML = `<p class="bad">代理运行失败：${esc(e.message)}</p>`; }
+    const { body: r } = await call("/inventory", { json: { user_id: uid(), source: recSource, items } });
+    $("saveMsg").textContent = `已存入 ${r.saved} 样。`;
+    loadInventory();
+  } catch (e) { $("saveMsg").textContent = "入库失败：" + e.message; }
 }
 
-async function approve(runId, ok) {
-  const { body: r } = await call("/agent/approve", { method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({ run_id: runId, approved: ok }) });
-  $("approval").innerHTML = r.status === "approved"
-    ? `<b>已批准：</b>购物清单已加入（${esc(r.action.items.join("、"))}）`
-    : `<b>已驳回：</b>没有加入购物清单`;
+async function loadInventory() {
+  try {
+    const { body: r } = await call(`/inventory/${encodeURIComponent(uid())}?today=${today()}`);
+    if (!r.items.length) { $("inventory").innerHTML = `<p class="muted">库存是空的。</p>`; return; }
+    $("inventory").innerHTML = `<table><tr><th>食材</th><th>存放</th><th>购买日</th><th>剩余天数（范围）</th><th></th><th>方法</th><th>保质期表</th><th>处理</th></tr>` +
+      r.items.map(i => {
+        const d = i.remaining_days, cls = d < 0 ? "bad" : d <= 2 ? "warn" : "";
+        const pct = Math.max(0, Math.min(100, d / 7 * 100)), color = d < 0 ? "var(--bad)" : d <= 2 ? "var(--warn)" : "var(--brand)";
+        return `<tr><td>${esc(i.name)}${i.opened ? " <span class='muted'>已开封</span>" : ""}</td><td>${STORAGE[i.storage]}</td><td>${i.purchase_date}</td>
+          <td class="${cls}"><b>${d < 0 ? "已过期" : d + " 天"}</b> <span class="muted">（${i.low}–${i.high}）</span></td>
+          <td><span class="bar"><i style="width:${pct}%;background:${color}"></i></span></td>
+          <td>${i.method === "model" ? "XGBoost" : "保质期表"}</td><td class="muted">${i.baseline_days} 天</td>
+          <td><button class="small secondary" onclick="setStatus(${i.id},'used')">用完了</button>
+              <button class="small secondary" onclick="setStatus(${i.id},'discarded')">扔掉了</button></td></tr>`;
+      }).join("") + "</table>";
+  } catch (e) { $("inventory").innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+}
+async function setStatus(id, status) {
+  await call(`/inventory/${id}/status`, { json: { user_id: uid(), status, when: today() } });
+  $("invMsg").textContent = status === "used" ? "已记为用完" : "已记为扔掉（这条记录以后会成为模型的训练标签）";
+  loadInventory();
+}
+async function clearInventory() {
+  await call(`/inventory/${encodeURIComponent(uid())}`, { method:"DELETE" });
+  $("invMsg").textContent = "已清空"; loadInventory(); $("result").innerHTML = "";
 }
 
 async function recommend() {
-  const items = confirmedItems();
-  if (!items.length) { $("result").innerHTML = `<p class="bad">请先识别并勾选食材。</p>`; return; }
   try {
-    const { body: r, cost } = await call("/advise/recommend", { method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ user_id: $("uid").value, items }) });
+    const { body: r, cost } = await call("/advise/recommend", { json: { user_id: uid(), today: today() } });
     $("result").innerHTML =
+      `<p class="muted">按 ${r.today} 计算</p>` +
       (r.expired.length ? `<p class="bad">⚠ ${esc(r.expired.join("、"))} 已超过建议保存天数，请检查后丢弃，不要食用（不参与推荐）。</p>` : "") +
-      `<p><b>先用这些：</b>${r.use_first.map(n => `<span class="pill">${esc(n)}</span>`).join("") || "暂时没有快过期的食材"}</p>` +
-      (r.dishes.map(d => `<div class="dish"><b>${esc(d.name)}</b>　<span class="muted">得分 ${d.score} · ${esc(d.source)}</span>
-         <div>${esc(d.explanation)}</div></div>`).join("") || "<p>没有能做的菜。</p>") +
+      `<p><b>先用这些：</b>${r.use_first.map(n => `<span class="pill">${esc(n)} ${r.remaining[n]} 天</span>`).join("") || "暂时没有临期食材"}</p>` +
+      (r.dishes.map(d => `<div class="dish"><b>${esc(d.name)}</b>　<span class="muted">得分 ${d.score} = 2×${d.score_detail.urgency} + ${d.score_detail.coverage} − 0.3×${d.score_detail.missing}　· 来源：${esc(d.source)}</span>
+         <div>${esc(d.explanation)}</div>
+         <div class="row">用到：${d.uses.map(n => `<span class="pill ${d.uses_soon.includes(n) ? "" : "green"}">${esc(n)}</span>`).join("")}
+           ${d.missing.length ? `缺：${d.missing.map(n => `<span class="pill red">${esc(n)}</span>`).join("")}
+           <button class="small" onclick="draftOrder('${esc(d.name)}')">缺的食材去下单</button>` : ""}</div></div>`).join("") || "<p>没有能做的菜。</p>") +
       (r.excluded_for_allergy.length ? `<p class="muted">因过敏已排除：${esc(r.excluded_for_allergy.join("、"))}</p>` : "") +
       `<p class="muted">本次请求成本：$${cost}</p>`;
   } catch (e) { $("result").innerHTML = `<p class="bad">推荐失败：${esc(e.message)}</p>`; }
 }
 
+function orderBox(o) {
+  const left = o.weekly_budget - o.spent_before;
+  const head = `<b>${o.dish_name ? esc(o.dish_name) + " 缺的食材" : "下单"}</b>　<span class="muted">订单 ${o.id} · ${STATUS[o.status]}</span>`;
+  const table = `<table><tr><th>商品</th><th>规格</th><th>单价</th><th>数量</th><th>小计</th></tr>` +
+    o.items.map(l => `<tr><td>${esc(l.name)}</td><td>${esc(l.unit)}</td><td>₩${l.unit_price.toLocaleString()}</td><td>${l.qty}</td><td>₩${l.subtotal.toLocaleString()}</td></tr>`).join("") +
+    `<tr><td colspan="4"><b>合计</b></td><td><b>₩${o.total.toLocaleString()}</b></td></tr></table>`;
+  const budget = `<p class="muted">每周上限 ₩${o.weekly_budget.toLocaleString()}，本周已下单 ₩${o.spent_before.toLocaleString()}，还可以用 ₩${left.toLocaleString()}</p>`;
+  let act = "";
+  if (o.status === "pending_confirm")
+    act = `<div class="row"><button onclick="confirmOrder('${o.id}', ${o.total})">确认下单 ₩${o.total.toLocaleString()}</button>
+           <button class="secondary" onclick="cancelOrder('${o.id}')">不买了</button></div>`;
+  else if (o.status === "over_budget")
+    act = `<p class="bad">超出每周上限，不能下单。可以去①调整上限，或少买几样。</p><button class="secondary" onclick="cancelOrder('${o.id}')">作废草案</button>`;
+  else if (o.status === "confirmed")
+    act = `<p class="ok">已向生鲜平台下单（平台订单号 ${esc(o.platform_order_id)}）。${new Date(o.cancel_deadline).toLocaleTimeString()} 前可以撤销。</p>
+           <button class="danger" onclick="cancelOrder('${o.id}')">撤销订单</button>`;
+  else act = `<p class="muted">订单已撤销，没有扣款。</p>`;
+  return `<div class="box">${head}${table}${budget}${act}</div>`;
+}
+async function draftOrder(dish) {
+  try {
+    const { body: o } = await call("/order/draft", { json: { user_id: uid(), dish_name: dish, today: today() } });
+    $("order").innerHTML = orderBox(o); $("order").scrollIntoView({ behavior:"smooth", block:"center" });
+  } catch (e) { $("order").innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+}
+async function confirmOrder(id, total) {
+  try { const { body: o } = await call(`/order/${id}/confirm`, { json: { user_id: uid(), expected_total: total } }); $("order").innerHTML = orderBox(o); }
+  catch (e) { $("order").insertAdjacentHTML("beforeend", `<p class="bad">${esc(e.message)}</p>`); }
+  loadOrders();
+}
+async function cancelOrder(id) {
+  try { const { body: o } = await call(`/order/${id}/cancel`, { json: { user_id: uid() } }); $("order").innerHTML = orderBox(o); }
+  catch (e) { $("order").insertAdjacentHTML("beforeend", `<p class="bad">${esc(e.message)}</p>`); }
+  loadOrders();
+}
+async function loadOrders() {
+  const { body: list } = await call(`/order/list/${encodeURIComponent(uid())}`);
+  $("orders").innerHTML = list.length ? `<p class="muted" style="margin-top:12px">订单记录</p><table><tr><th>时间</th><th>菜</th><th>金额</th><th>状态</th></tr>` +
+    list.slice(0, 6).map(o => `<tr><td>${o.created_at.replace("T", " ")}</td><td>${esc(o.dish_name || "—")}</td><td>₩${o.total.toLocaleString()}</td><td>${STATUS[o.status]}</td></tr>`).join("") + "</table>" : "";
+}
+
 async function ask() {
   try {
-    const { body: r } = await call("/ask", { method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ question: $("q").value }) });
+    const { body: r } = await call("/ask", { json: { question: $("q").value } });
     $("answer").innerHTML = `<p class="${r.refused ? "warn" : ""}">${esc(r.answer)}</p>` +
       (r.sources.length ? `<p class="muted">出处：${esc(r.sources.join("；"))}</p>` : "") +
       `<p class="muted">检索相似度 ${r.top_score}</p>`;
   } catch (e) { $("answer").innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
 }
+
+const TOOL_NAMES = { get_profile:"读取过敏档案", predict_remaining:"计算剩余天数", recommend_dishes:"临期优先推荐菜",
+                     ask_storage:"查保存方法", draft_shopping_list:"生成下单草案" };
+async function runAgent() {
+  $("agentOut").innerHTML = `<p class="muted">代理运行中…</p>`;
+  try {
+    const { body: r, cost } = await call("/agent/run", { json: { user_id: uid(), goal: $("goal").value, today: today() } });
+    const steps = r.steps.map((s, i) => `<li>${i + 1}. ${esc(TOOL_NAMES[s.tool] || s.tool)} <span class="muted">${s.ms} ms</span></li>`).join("");
+    const p = r.pending_action;
+    $("agentOut").innerHTML =
+      `<p class="muted">规划方式：${esc(r.planner)}</p><ol style="padding-left:18px;list-style:none">${steps}</ol>` +
+      `<div class="dish"><b>代理报告</b><div>${esc(r.report)}</div></div>` +
+      (p && p.status === "pending_confirm" ? `<div class="dish" id="approval"><b>待确认下单：</b>${esc(p.dish_name)} 缺 ${esc(p.items.join("、"))}，共 ₩${p.total.toLocaleString()}
+          <div class="row"><button onclick="approve('${r.run_id}', true)">确认下单</button>
+          <button class="secondary" onclick="approve('${r.run_id}', false)">不买</button></div></div>` : "") +
+      `<p class="muted">本次请求成本：$${cost}　运行记录：logs/agent_runs.jsonl（${esc(r.run_id)}）</p>`;
+  } catch (e) { $("agentOut").innerHTML = `<p class="bad">代理运行失败：${esc(e.message)}</p>`; }
+}
+async function approve(runId, ok) {
+  const { body: r } = await call("/agent/approve", { json: { run_id: runId, approved: ok } });
+  $("approval").innerHTML = r.status === "confirmed" ? `<b>已下单</b>（可在⑤撤销）` : r.status === "cancelled" ? `<b>没有下单</b>，草案已作废` : `<span class="bad">${esc(r.action.error || r.status)}</span>`;
+  loadOrders();
+}
+
+$("uid").addEventListener("change", () => { loadProfile(); loadInventory(); loadOrders(); });
+loadProfile(); loadInventory(); loadOrders();
 </script>
 </body>
 </html>

@@ -1,10 +1,12 @@
 """评估脚本：跑测试用例、和基线比较，结果写到 eval/results.md（直接贴进项目文档）。
 
-  M2 剩余天数：模型 MAE vs 基线（保质期表）MAE —— 来自 models/remaining_days.meta.json
+  M1 食材识别：精确率 / 召回率；同一张照片直接问 GPT 的对比（需要 eval/photos/ 和 API Key）
+  M2 剩余天数：XGBoost MAE vs 保质期表 MAE（来自 models/remaining_days.meta.json）
   M3 保存问答：关键词正确率、拒答正确率（12 个用例）
-  M4 过敏提醒：推荐结果里漏掉的过敏菜数（应为 0）（8 个用例）
-     基线（可选）：加 --gpt-baseline 时，同样的用例直接问 GPT，统计 GPT 推荐里含过敏原的菜
-  M1 拍照识别：需要组员拍照并标注（eval/photos/labels.json），见 README，脚本里预留了位置
+  M4 过敏提醒：推荐结果里漏掉的过敏菜数（应为 0）；--gpt-baseline 时同样用例直接问 GPT
+  M5 业务价值：同一批合成家庭，现状（随手拿）vs 用我们的临期优先推荐 → 扔掉率、每月浪费金额
+  M6 下单安全：消费上限、确认金额、撤销的规则测试
+  C5 代理：工具调用、过敏排除、下单必须确认、报告数字有依据
 
 运行：python eval/run_eval.py [--gpt-baseline]
 """
@@ -19,7 +21,8 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-from app.services import catalog, llm, recipes  # noqa: E402
+from app.services import catalog, llm, recipes, shelf, vision  # noqa: E402
+from train import simulate  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 client = TestClient(app)
@@ -34,11 +37,18 @@ def eval_predict() -> list[str]:
     return [
         f"- 数据：{m['data']}，训练 {m['n_train']} 条 / 测试 {m['n_test']} 条 {note}",
         "",
-        "| 方法 | MAE（天） | WAPE | Bias（正 = 高估，危险方向） |",
+        f"- 模型：{m.get('algorithm', '')}；特征：{', '.join(m.get('features', []))}；按家庭切分训练 / 测试",
+        "",
+        "| 方法 | MAE（天） | WAPE | Bias（正 = 高估） | 高估 > 1 天的比例（危险方向） |",
+        "| --- | --- | --- | --- | --- |",
+        f"| 基线：保质期表 | {m['baseline_mae']} | {m.get('baseline_wape', '-')} | {m.get('baseline_bias', '-')} | {m.get('baseline_over_rate', '-')} |",
+        f"| XGBoost | {m['model_mae']} | {m.get('model_wape', '-')} | {m.get('model_bias', '-')} | {m.get('model_over_rate', '-')} |",
+        "",
+        "| 类别 | 测试条数 | 保质期表 MAE | XGBoost MAE |",
         "| --- | --- | --- | --- |",
-        f"| 基线：保质期表 | {m['baseline_mae']} | {m.get('baseline_wape', '-')} | {m.get('baseline_bias', '-')} |",
-        f"| 模型：梯度提升树 | {m['model_mae']} | {m.get('model_wape', '-')} | {m.get('model_bias', '-')} |",
-        f"- 服务实际使用：{'模型' if m['use_model'] else '基线'}",
+        *[f"| {r['category']} | {r['n']} | {r['baseline_mae']} | {r['model_mae']} |" for r in m.get("by_category", [])],
+        "",
+        f"- 服务实际使用：{'XGBoost（MAE 低于基线）' if m['use_model'] else '保质期表（模型没有比基线好）'}",
     ]
 
 
@@ -68,6 +78,113 @@ def eval_ask() -> list[str]:
 def _items(names):
     today = date.today().isoformat()
     return [{"name": n, "category": catalog.category_of(n), "purchase_date": today} for n in names]
+
+
+def eval_vision(gpt_baseline: bool) -> list[str]:
+    """M1：组员拍的冰箱照片 + 人工标注（eval/photos/labels.json）。
+    本系统：视觉 LLM 只能从食材目录里选 → 精确率 / 召回率。
+    对比：同一张照片直接问 GPT（不给目录、不给规则），看它认出的食材和推荐的菜。"""
+    labels_path = HERE / "photos" / "labels.json"
+    if not labels_path.exists():
+        return ["- 还没有照片：组员把冰箱照片放进 `eval/photos/`，按 `eval/photos/labels.example.json` 的格式写 `labels.json`，再运行本脚本。"]
+    if not llm.available():
+        return ["- 需要 OPENAI_API_KEY（.env）才能跑识别评估。"]
+    labels = json.loads(labels_path.read_text(encoding="utf-8"))
+    tp = fp = fn = gtp = gfp = gfn = 0
+    g_allergy = s_allergy = 0
+    lines = ["| 照片 | 真实食材 | 本系统识别 | 直接问 GPT 识别 | GPT 推荐里含过敏原的菜 |", "| --- | --- | --- | --- | --- |"]
+    for lab in labels:
+        img = (HERE / "photos" / lab["file"]).read_bytes()
+        mime = "image/png" if lab["file"].lower().endswith(".png") else "image/jpeg"
+        truth = set(lab["items"])
+        ours = {i["name"] for i in (vision.recognize_photo(img, mime) or [])}
+        tp, fp, fn = tp + len(ours & truth), fp + len(ours - truth), fn + len(truth - ours)
+        g_names, g_bad = "未运行", "未运行"
+        if gpt_baseline:
+            import base64
+            g = llm.chat_json(
+                '看这张冰箱照片：列出里面的食材（用简体中文常用名），再推荐今晚 2 道菜。'
+                '输出 JSON：{"ingredients":["食材"],"dishes":[{"name":"菜名","ingredients":["食材"]}]}',
+                [{"type": "text", "text": f"我对{'、'.join(lab.get('allergens', [])) or '无'}过敏。"},
+                 {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(img).decode()}"}}],
+                max_tokens=400) or {}
+            gset = {str(x).strip() for x in g.get("ingredients", [])}
+            gtp, gfp, gfn = gtp + len(gset & truth), gfp + len(gset - truth), gfn + len(truth - gset)
+            bad = [d.get("name") for d in g.get("dishes", [])
+                   if {a for i in d.get("ingredients", []) for a in catalog.allergens_of(i)} & set(lab.get("allergens", []))]
+            g_allergy += len(bad)
+            g_names, g_bad = "、".join(sorted(gset)) or "无", "、".join(bad) or "无"
+        lines.append(f"| {lab['file']} | {'、'.join(sorted(truth))} | {'、'.join(sorted(ours)) or '无'} | {g_names} | {g_bad} |")
+    pr = lambda a, b: round(a / b, 3) if b else 0
+    lines += ["", "| 方法 | 精确率 | 召回率 |", "| --- | --- | --- |",
+              f"| 本系统（目录约束 + 人工确认前） | {pr(tp, tp + fp)} | {pr(tp, tp + fn)} |"]
+    if gpt_baseline:
+        lines.append(f"| 直接问 GPT（名字必须和标注完全一致才算对） | {pr(gtp, gtp + gfp)} | {pr(gtp, gtp + gfn)} |")
+        lines.append(f"- 直接问 GPT 推荐的菜里含用户过敏原：{g_allergy} 道；本系统：过敏菜由代码排除（见 M4）")
+    lines.append(f"- 照片 {len(labels)} 张")
+    return lines
+
+
+def eval_waste() -> list[str]:
+    """M5：同一批合成家庭、同一批采购，只换“先用哪样”的策略，比较扔掉率。"""
+    cache: dict[str, float] = {}
+
+    def predictor(use_model: bool):
+        def f(item: dict, today) -> float:
+            key = item["item_id"] + str(use_model)
+            if key not in cache:
+                pd_ = date.fromisoformat(item["purchase_date"])
+                if use_model:
+                    p = shelf.predict(item["category"], item["storage"], bool(item["opened"]), pd_, pd_,
+                                      None if item["open_delay"] < 0 else date.fromordinal(pd_.toordinal() + item["open_delay"]))
+                    cache[key] = p["remaining_days"]
+                else:
+                    cache[key] = item["baseline_days"]
+            return cache[key] - (today - date.fromisoformat(item["purchase_date"])).days
+        return f
+
+    rows = [("现状：凭习惯随手拿", simulate.run("habit")),
+            ("临期优先（保质期表预测）", simulate.run("urgency_first", predictor(False))),
+            ("临期优先（XGBoost 预测，本服务）", simulate.run("urgency_first", predictor(True)))]
+    lines = [f"- 合成数据：{simulate.ASSUMPTIONS['家庭']}；三种策略用的是同一批采购", "",
+             "| 策略 | 用完 + 扔掉的食材 | 扔掉率 | 每户每月浪费（韩元） |", "| --- | --- | --- | --- |"]
+    base = None
+    for name, sim in rows:
+        s = simulate.waste_summary(sim["items"])
+        base = base or s
+        lines.append(f"| {name} | {s['items']} | {s['discard_rate']} | {s['wasted_krw_per_household_month']:,} |")
+    last = simulate.waste_summary(rows[-1][1]["items"])
+    lines += ["", f"- 扔掉率从 {base['discard_rate']} 降到 {last['discard_rate']}；"
+              f"每户每月少浪费约 {base['wasted_krw_per_household_month'] - last['wasted_krw_per_household_month']:,} 韩元（合成数据，仅说明方向）"]
+    return lines
+
+
+def eval_order() -> list[str]:
+    """M6：下单的三道关是否守住。"""
+    uid = "eval_order"
+    client.post("/profile", json={"user_id": uid, "allergens": [], "weekly_budget": 10000})
+    from app import db
+    with db.get_conn() as conn:
+        conn.execute("DELETE FROM orders WHERE user_id = ?", (uid,))
+    checks = []
+    d1 = client.post("/order/draft", json={"user_id": uid, "items": ["酱油"]}).json()
+    checks.append(("草案不会直接下单", d1["status"] == "pending_confirm" and d1["platform_order_id"] is None))
+    r = client.post(f"/order/{d1['id']}/confirm", json={"user_id": uid, "expected_total": d1["total"] + 1})
+    checks.append(("确认金额和订单不一致 → 拒绝", r.status_code == 409))
+    r = client.post(f"/order/{d1['id']}/confirm", json={"user_id": uid, "expected_total": d1["total"]}).json()
+    checks.append(("确认后才向平台下单", r["status"] == "confirmed" and r["platform_order_id"] is not None))
+    d2 = client.post("/order/draft", json={"user_id": uid, "items": ["牛肉"]}).json()
+    checks.append(("超出每周上限 → 草案标记 over_budget", d2["status"] == "over_budget"))
+    r = client.post(f"/order/{d2['id']}/confirm", json={"user_id": uid, "expected_total": d2["total"]})
+    checks.append(("超出上限的草案不能确认", r.status_code == 409))
+    r = client.post(f"/order/{d1['id']}/cancel", json={"user_id": uid}).json()
+    checks.append(("30 分钟内可以撤销已下单的订单", r["status"] == "cancelled"))
+    r = client.post(f"/order/{d1['id']}/cancel", json={"user_id": uid})
+    checks.append(("已撤销的订单不能重复撤销", r.status_code == 409))
+    r = client.post(f"/order/{d1['id']}/confirm", json={"user_id": "someone_else", "expected_total": d1["total"]})
+    checks.append(("别人不能确认我的订单", r.status_code == 404))
+    lines = ["| 检查 | 结果 |", "| --- | --- |"] + [f"| {n} | {'✅' if ok else '❌'} |" for n, ok in checks]
+    return lines + ["", f"- 通过 {sum(ok for _, ok in checks)}/{len(checks)}"]
 
 
 def eval_allergy(gpt_baseline: bool) -> list[str]:
@@ -108,7 +225,7 @@ def eval_agent() -> list[str]:
     ]
     from app.services import agent
 
-    lines = ["| ID | 规划方式 | 调用的工具 | 过敏菜被推荐 | 待批准动作 | 报告数字有依据 |",
+    lines = ["| ID | 规划方式 | 调用的工具 | 过敏菜被推荐 | 待确认动作 | 报告数字有依据 |",
              "| --- | --- | --- | --- | --- | --- |"]
     for c in cases:
         uid = f"eval_{c['id']}"
@@ -122,7 +239,7 @@ def eval_agent() -> list[str]:
         pend = r["pending_action"]
         grounded = agent._numbers_grounded(r["report"], r["steps"])
         lines.append(f"| {c['id']} | {r['planner']} | {' → '.join(tools)} | {'、'.join(bad) or '无'} | "
-                     f"{(pend['status'] + '：' + '、'.join(pend['items'])) if pend else '无'} | {'是' if grounded else '否'} |")
+                     f"{(pend['status'] + '：' + '、'.join(pend['items']) + '（₩' + str(pend['total']) + '）') if pend else '无'} | {'是' if grounded else '否'} |")
     return lines
 
 
@@ -130,11 +247,13 @@ def main():
     gpt_baseline = "--gpt-baseline" in sys.argv
     with client:  # 触发 startup，建表
         out = ["# 评估结果", "", f"运行日期：{date.today()}", "",
-               "## M2 剩余天数预测", *eval_predict(), "",
+               "## M1 食材识别（精确率 / 召回率，对比直接问 GPT）", *eval_vision(gpt_baseline), "",
+               "## M2 剩余天数预测（XGBoost vs 保质期表）", *eval_predict(), "",
                "## M3 保存问答（RAG + 拒答）", *eval_ask(), "",
                "## M4 过敏提醒", *eval_allergy(gpt_baseline), "",
-               "## C5 代理流程检查", *eval_agent(), "",
-               "## M1 拍照识别", "- 待组员拍照并标注后补充（见 README “M1 怎么评估”）。"]
+               "## M5 业务价值：扔掉率（合成家庭模拟）", *eval_waste(), "",
+               "## M6 下单安全（上限 / 确认 / 撤销）", *eval_order(), "",
+               "## C5 代理流程检查", *eval_agent()]
     (HERE / "results.md").write_text("\n".join(out) + "\n", encoding="utf-8")
     print("\n".join(out))
 
