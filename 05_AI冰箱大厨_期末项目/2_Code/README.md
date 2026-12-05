@@ -27,13 +27,13 @@ python -m uvicorn app.main:app --port 8010
 
 | 组件 | 功能 | 代码 | 负责人 |
 | --- | --- | --- | --- |
-| C1 识别 → 确认 → 库存 | 照片 → 食材清单（置信度、needs_review、过敏原标记）→ 用户确认 → 入库；用完了 / 扔掉了 | `app/routers/advise.py`（recognize）、`app/routers/inventory.py`、`app/services/vision.py`、`app/db.py` | （填写） |
-| C2 剩余天数 | 合成数据、XGBoost、保质期表基线 | `app/routers/predict.py`、`app/services/shelf.py`、`train/` | （填写） |
-| C3 推荐 + 过敏 | 临期优先评分、过敏过滤、2 道菜 + 来源 | `app/routers/advise.py`（recommend）、`app/services/recipes.py`、`app/services/fridge.py`、`app/routers/profile.py` | （填写） |
-| C4 保存问答 | RAG + 拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | （填写） |
-| C5 下单 + 代理 | 上限 / 确认 / 撤销、模拟平台；AI 代理 | `app/routers/order.py`、`app/services/grocery.py`、`app/routers/agent.py`、`app/services/agent.py` | （填写） |
-| 共用 | 成本记录、契约、页面 | `app/cost.py`、`app/schemas.py`、`app/main.py`、`static/index.html` | （填写） |
-| 评估 | M1–M7 | `eval/` | （填写） |
+| C1 识别 → 确认 → 库存 | 照片 → 食材清单（置信度、needs_review、过敏原标记）→ 用户确认 → 入库；用完了 / 扔掉了 | `app/routers/advise.py`（recognize）、`app/routers/inventory.py`、`app/services/vision.py`、`app/db.py` | Shi Junyi |
+| C2 剩余天数 | 合成数据、XGBoost、保质期表基线 | `app/routers/predict.py`、`app/services/shelf.py`、`train/` | Xu Haobo |
+| C3 推荐 + 过敏 | 临期优先评分、过敏过滤、2 道菜 + 来源 | `app/routers/advise.py`（recommend）、`app/services/recipes.py`、`app/services/fridge.py`、`app/routers/profile.py` | Yao Guangtao |
+| C4 保存问答 | RAG + 拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | Yao Guangtao |
+| C5 下单 + 代理 | 上限 / 确认 / 撤销、模拟平台；AI 代理 | `app/routers/order.py`、`app/services/grocery.py`、`app/routers/agent.py`、`app/services/agent.py` | Cao Rang |
+| 共用 | 成本记录、契约、页面 | `app/cost.py`、`app/schemas.py`、`app/main.py`、`static/index.html` | Cao Rang |
+| 评估 | M1–M7 | `eval/` | 全员（各自负责自己组件的指标） |
 
 ## 端点
 
@@ -91,4 +91,4 @@ python -m uvicorn app.main:app --port 8010
 2. **痛点证据**：问卷 / 访谈（单人家庭每周扔几次食材），放进项目文档第 02 节。
 3. **核对资料（C4）**：`docs/` 和 `data/shelf_life.csv` 的天数对照权威来源（如 USDA FoodKeeper）核实，写上来源链接。
 4. **成本**：在 `.env` 填单价，跑几次拍照识别和代理，从 `logs/cost_log.csv` 取平均值。
-5. 上面表格的“负责人”填上；每个人要能讲清自己负责的代码。
+5. 每个人要能讲清自己负责的代码（见上面表格的“负责人”）。

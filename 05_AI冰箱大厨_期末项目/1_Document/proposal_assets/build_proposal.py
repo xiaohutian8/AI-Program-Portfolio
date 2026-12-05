@@ -425,10 +425,10 @@ para("Cost control: the photo is the only expensive step (≈ 80% of API cost), 
 # =====================================================================
 h1("11. Team and schedule")
 table(["Member", "Component", "Scope (from the course requirements)"], [
-    [todo("name"), "C1 Recognition → confirmation → inventory", "1) photo → list → confirm; 2) inventory"],
-    [todo("name"), "C2 Synthetic data, XGBoost, real-data plan", "3) /predict"],
-    [todo("name"), "C3 Near-expiry ranking + allergy filter; C4 storage Q&A", "4) /advise; 5) /ask"],
-    [todo("name"), "C5 Ordering (cap, confirm, undo) + agent + web page", "6) ordering"],
+    ["Shi Junyi", "C1 Recognition → confirmation → inventory", "1) photo → list → confirm; 2) inventory"],
+    ["Xu Haobo", "C2 Synthetic data, XGBoost, real-data plan", "3) /predict"],
+    ["Yao Guangtao", "C3 Near-expiry ranking + allergy filter; C4 storage Q&A", "4) /advise; 5) /ask"],
+    ["Cao Rang", "C5 Ordering (cap, confirm, undo) + agent + web page", "6) ordering"],
 ], [3.2, 7.0, 6.8])
 table(["When", "Milestone"], [
     ["Now – 12/08", "Team starts logging real items in the app ('Cooked it', delivery sync and weekly report are built)"],
