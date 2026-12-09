@@ -1,0 +1,405 @@
+1
+00:00:01,230 --> 00:00:04,280
+大家好，我们的项目叫 AI 冰箱大厨
+Hello everyone, our project is called AI Fridge Chef
+
+2
+00:00:04,330 --> 00:00:07,500
+我们把核心用户缩小到了一次性大量采购、
+We narrowed our core users down to households that buy in bulk
+
+3
+00:00:07,550 --> 00:00:09,660
+经常扔掉食材的家庭
+and often throw food away
+
+4
+00:00:10,590 --> 00:00:13,220
+用户可以少扔食材、少花钱
+Users throw away less food and spend less
+
+5
+00:00:13,510 --> 00:00:16,220
+生鲜平台可以得到需求明确的订单，
+Grocery platforms get orders with clear demand,
+
+6
+00:00:16,270 --> 00:00:18,060
+按成交额分成
+and earn a share of the sales
+
+7
+00:00:18,110 --> 00:00:21,180
+家电厂商可以得到冰箱的增值功能，
+Appliance makers get a value-added fridge feature,
+
+8
+00:00:21,230 --> 00:00:22,820
+按台授权
+licensed per unit
+
+9
+00:00:22,870 --> 00:00:26,520
+每个功能都能在追溯表里找到对应的组件和指标
+Every feature maps to a component and a metric in the traceability table
+
+10
+00:00:26,570 --> 00:00:28,900
+我负责的是识别和库存
+I'm in charge of recognition and inventory
+
+11
+00:00:29,070 --> 00:00:32,840
+用户可以拍照，也可以直接输入食材
+Users can take a photo or type in the ingredients
+
+12
+00:00:32,890 --> 00:00:35,180
+这些是我输入的食材
+These are the ingredients I entered
+
+13
+00:00:35,230 --> 00:00:38,440
+点击“识别”之后，就会列出这些食材
+After clicking "Recognize", they are listed here
+
+14
+00:00:38,670 --> 00:00:42,340
+然后我们确认并存入库存
+Then we confirm them and save them to the inventory
+
+15
+00:00:43,530 --> 00:00:47,040
+这样就生成了这些库存记录
+and these inventory records are created
+
+16
+00:00:53,380 --> 00:00:55,850
+我负责剩余天数的预测
+I'm in charge of predicting remaining days
+
+17
+00:00:55,900 --> 00:00:57,210
+库存里每样食材
+How many days each item in the inventory
+
+18
+00:00:57,260 --> 00:00:59,070
+还能放几天
+can still be kept
+
+19
+00:00:59,120 --> 00:01:01,590
+是用 XGBoost 模型算的，
+is calculated by an XGBoost model,
+
+20
+00:01:01,640 --> 00:01:02,570
+不交给大模型
+not by the LLM
+
+21
+00:01:02,620 --> 00:01:07,590
+旁边一列是保质期表的天数，作为基线
+The column next to it shows the shelf-life table's days, as the baseline
+
+22
+00:01:07,640 --> 00:01:11,390
+训练数据是我们按照业务流程生成的合成数据：
+The training data is synthetic data generated from our business process:
+
+23
+00:01:13,900 --> 00:01:16,870
+80 户单人家庭、180 天的购买、
+80 single-person households, 180 days of purchases,
+
+24
+00:01:16,920 --> 00:01:19,530
+消耗和丢弃记录，假设都写在文档里
+consumption and disposal records; the assumptions are in our document
+
+25
+00:01:19,580 --> 00:01:24,330
+结果，XGBoost 的平均误差是 0.75 天，
+As a result, XGBoost's mean error is 0.75 days,
+
+26
+00:01:24,380 --> 00:01:26,010
+保质期表是 0.97 天
+while the shelf-life table's is 0.97 days
+
+27
+00:01:26,060 --> 00:01:28,450
+我们故意让模型偏保守，
+We deliberately made the model conservative,
+
+28
+00:01:28,500 --> 00:01:31,730
+高估的比例从 13% 降到 8.6%
+cutting the overestimation rate from 13% to 8.6%
+
+29
+00:01:31,780 --> 00:01:35,470
+因为高估会让人吃到坏掉的食材
+because overestimating could make people eat spoiled food
+
+30
+00:01:41,550 --> 00:01:44,700
+我负责推荐和保存问答
+I'm in charge of recommendations and storage Q&A
+
+31
+00:01:44,750 --> 00:01:49,440
+今天刚买完菜，
+We've just bought groceries today,
+
+32
+00:01:49,490 --> 00:01:52,680
+推荐的是菠菜豆腐汤和青椒肉丝
+so it recommends spinach-tofu soup and shredded pork with green pepper
+
+33
+00:01:55,600 --> 00:01:58,670
+含鸡蛋的菜被代码直接排除了，
+Dishes with eggs are excluded directly by code;
+
+34
+00:01:58,720 --> 00:02:00,570
+过敏判断不交给大模型
+allergy checks are not left to the LLM
+
+35
+00:02:00,800 --> 00:02:03,010
+测试用例零错误
+Zero errors in the test cases
+
+36
+00:02:03,240 --> 00:02:05,170
+现在假设过了三天
+Now suppose three days have passed
+
+37
+00:02:05,820 --> 00:02:07,650
+猪肉快到期了，
+The pork is about to expire,
+
+38
+00:02:07,700 --> 00:02:10,150
+豆腐和菠菜也只剩一天左右
+and the tofu and spinach have only about a day left
+
+39
+00:02:10,800 --> 00:02:12,530
+推荐马上变成
+The recommendations immediately change to
+
+40
+00:02:12,580 --> 00:02:14,850
+先用掉猪肉的青椒肉丝，
+pork with green pepper, which uses up the pork first,
+
+41
+00:02:14,900 --> 00:02:18,150
+和同时用掉猪肉、豆腐的麻婆豆腐
+and mapo tofu, which uses both pork and tofu
+
+42
+00:02:18,200 --> 00:02:20,430
+排名是按代码算的：
+The ranking is calculated by code:
+
+43
+00:02:21,320 --> 00:02:22,410
+临期度乘二，
+urgency times two,
+
+44
+00:02:22,460 --> 00:02:23,230
+加覆盖率，
+plus coverage,
+
+45
+00:02:23,280 --> 00:02:25,130
+减去缺的食材数
+minus the number of missing ingredients
+
+46
+00:02:25,180 --> 00:02:26,910
+越快坏的越优先
+Whatever spoils sooner comes first
+
+47
+00:02:28,900 --> 00:02:30,130
+点“做了这道菜”，
+Click "I cooked this",
+
+48
+00:02:30,180 --> 00:02:33,350
+猪肉和青椒自动从库存里扣掉
+and the pork and green pepper are deducted from the inventory automatically
+
+49
+00:02:33,400 --> 00:02:35,510
+库存一直是最新的
+The inventory is always up to date
+
+50
+00:02:36,300 --> 00:02:39,970
+保存问答只用审核过的保存指南
+Storage Q&A only uses reviewed storage guides
+
+51
+00:02:43,920 --> 00:02:46,550
+问开封的牛奶能放多久，
+Ask how long opened milk keeps,
+
+52
+00:02:50,780 --> 00:02:52,070
+回答附带出处
+and the answer comes with its source
+
+53
+00:03:02,720 --> 00:03:04,150
+问比特币多少钱，
+Ask how much Bitcoin costs,
+
+54
+00:03:04,200 --> 00:03:06,170
+系统回答“不确定”
+and the system answers "Not sure"
+
+55
+00:03:09,960 --> 00:03:12,250
+我负责下单联动和 AI 代理
+I'm in charge of ordering and the AI agent
+
+56
+00:03:12,300 --> 00:03:15,050
+凉拌黄瓜豆腐缺酱油，
+The cucumber-tofu salad is missing soy sauce,
+
+57
+00:03:15,100 --> 00:03:17,530
+点一下生成订单草案
+one click creates an order draft
+
+58
+00:03:17,580 --> 00:03:19,330
+先检查每周上限：
+First it checks the weekly cap:
+
+59
+00:03:23,480 --> 00:03:24,530
+上限 3 万韩元，
+the cap is 30,000 won,
+
+60
+00:03:24,580 --> 00:03:25,530
+这一单 4000
+and this order is 4,000
+
+61
+00:03:25,580 --> 00:03:27,430
+草案不会直接下单，
+The draft doesn't place the order directly;
+
+62
+00:03:27,760 --> 00:03:30,970
+用户确认金额后，才向生鲜平台下单
+only after the user confirms the amount is it sent to the grocery platform
+
+63
+00:03:36,240 --> 00:03:39,170
+下单后 30 分钟内还可以撤销，
+It can be cancelled within 30 minutes,
+
+64
+00:03:41,490 --> 00:03:42,900
+平台订单同步取消
+and the platform order is cancelled too
+
+65
+00:03:43,050 --> 00:03:44,340
+再下一次单，
+Place the order again,
+
+66
+00:03:45,270 --> 00:03:46,520
+到货以后，
+and once it's delivered,
+
+67
+00:03:48,260 --> 00:03:49,850
+酱油自动进入库存
+the soy sauce is added to the inventory automatically
+
+68
+00:03:49,900 --> 00:03:52,590
+超出上限的订单根本不能确认
+Orders over the cap can't be confirmed at all
+
+69
+00:03:52,640 --> 00:03:56,170
+这些规则十一项测试全部通过
+These rules passed all eleven tests
+
+70
+00:04:02,050 --> 00:04:05,160
+架构上，橙色是大模型，
+In the architecture, orange is the LLM,
+
+71
+00:04:05,210 --> 00:04:08,020
+只负责看懂照片和写解释
+which only reads photos and writes explanations
+
+72
+00:04:08,070 --> 00:04:12,420
+剩余天数、排名、过敏和金额全部由代码计算
+Remaining days, ranking, allergies and amounts are all computed by code
+
+73
+00:04:16,420 --> 00:04:19,450
+在合成家庭里，用我们的临期优先推荐，
+In synthetic households, with our expiry-first recommendations,
+
+74
+00:04:19,500 --> 00:04:24,270
+扔掉率从 21.7% 降到 13.1%
+the discard rate fell from 21.7% to 13.1%
+
+75
+00:04:24,320 --> 00:04:28,070
+成本方面，一次拍照识别约 0.004 美元，
+On cost, one photo recognition is about $0.004,
+
+76
+00:04:28,120 --> 00:04:31,170
+一次推荐不到 0.0001 美元
+and one recommendation is under $0.0001
+
+77
+00:04:31,220 --> 00:04:36,230
+每个用户每月大约 0.035 美元，
+About $0.035 per user per month,
+
+78
+00:04:36,280 --> 00:04:39,630
+由家电厂商和生鲜平台付费，
+paid by appliance makers and grocery platforms,
+
+79
+00:04:39,680 --> 00:04:41,910
+用户免费
+and free for users
+
+80
+00:04:41,960 --> 00:04:44,190
+以上就是我们组的项目
+That's our team's project
+
+81
+00:04:44,240 --> 00:04:45,290
+谢谢观看
+Thank you for watching
+
