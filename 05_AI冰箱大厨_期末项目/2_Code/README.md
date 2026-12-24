@@ -4,7 +4,7 @@
 
 > 角色分工原则（评分 B2）：**数字、预测、排名、事实查询由代码和数据库完成；LLM 只负责看懂照片、写一句解释。**
 >
-> **开发说明**：本项目为小组期末项目，**全部工程代码（C1–C5 后端服务、合成数据模拟与 XGBoost 训练、TF-IDF RAG 与拒答、下单三道关与 AI Agent、前端页面及自动化评估脚本）均由石俊毅（Shi Junyi）独立编写完成**；下表中的“发表讲解分工”对应课程结课发表与答辩演示的 4 人协作安排。
+> **开发说明**：本项目为小组期末项目，**全部工程代码（C1–C5 后端服务、合成数据模拟与 XGBoost 训练、TF-IDF RAG 与拒答、下单三道关与 AI Agent、前端页面及自动化评估脚本）均由我独立编写完成**；下表中的“发表讲解分工”对应课程结课发表与答辩演示的 4 人协作安排。
 
 ## 系统架构图
 
@@ -35,13 +35,13 @@ python -m uvicorn app.main:app --port 8010
 
 | 组件 | 功能 | 代码 | 代码开发 | 课程发表讲解 |
 | --- | --- | --- | --- | --- |
-| C1 识别 → 确认 → 库存 | 照片 → 食材清单（置信度、needs_review、过敏原标记）→ 用户确认 → 入库；做菜扣库存 / 扔掉记标签 / 每周报告 | `app/routers/advise.py`（recognize）、`app/routers/inventory.py`、`app/services/vision.py`、`app/db.py` | Shi Junyi | Shi Junyi（D1） |
-| C2 剩余天数 | 合成数据（80 户×180 天）、0.4 分位 XGBoost、保质期表基线 | `app/routers/predict.py`、`app/services/shelf.py`、`train/` | Shi Junyi | Xu Haobo（D2） |
-| C3 推荐 + 过敏 | 临期优先评分、过敏硬过滤、2 道菜 + 来源 | `app/routers/advise.py`（recommend）、`app/services/recipes.py`、`app/services/fridge.py`、`app/routers/profile.py` | Shi Junyi | Yao Guangtao（D3） |
-| C4 保存问答 | TF-IDF RAG + 无依据拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | Shi Junyi | Yao Guangtao（D4） |
-| C5 下单 + 代理 | 上限 / 确认 / 30 分钟撤销 / 到货自动入库；AI 代理 | `app/routers/order.py`、`app/services/grocery.py`、`app/routers/agent.py`、`app/services/agent.py` | Shi Junyi | Cao Rang（D5） |
-| 共用 | Token 成本日志、Pydantic 契约、前端页面 | `app/cost.py`、`app/schemas.py`、`app/main.py`、`static/index.html` | Shi Junyi | Cao Rang |
-| 评估 | M1–M7 自动化评估脚本 | `eval/` | Shi Junyi | 全员按各自组件说明 |
+| C1 识别 → 确认 → 库存 | 照片 → 食材清单（置信度、needs_review、过敏原标记）→ 用户确认 → 入库；做菜扣库存 / 扔掉记标签 / 每周报告 | `app/routers/advise.py`（recognize）、`app/routers/inventory.py`、`app/services/vision.py`、`app/db.py` | 成员 A | 成员 A（D1） |
+| C2 剩余天数 | 合成数据（80 户×180 天）、0.4 分位 XGBoost、保质期表基线 | `app/routers/predict.py`、`app/services/shelf.py`、`train/` | 成员 A | 成员 B（D2） |
+| C3 推荐 + 过敏 | 临期优先评分、过敏硬过滤、2 道菜 + 来源 | `app/routers/advise.py`（recommend）、`app/services/recipes.py`、`app/services/fridge.py`、`app/routers/profile.py` | 成员 A | 成员 C（D3） |
+| C4 保存问答 | TF-IDF RAG + 无依据拒答 | `app/routers/ask.py`、`app/services/rag.py`、`docs/` | 成员 A | 成员 C（D4） |
+| C5 下单 + 代理 | 上限 / 确认 / 30 分钟撤销 / 到货自动入库；AI 代理 | `app/routers/order.py`、`app/services/grocery.py`、`app/routers/agent.py`、`app/services/agent.py` | 成员 A | 成员 D（D5） |
+| 共用 | Token 成本日志、Pydantic 契约、前端页面 | `app/cost.py`、`app/schemas.py`、`app/main.py`、`static/index.html` | 成员 A | 成员 D |
+| 评估 | M1–M7 自动化评估脚本 | `eval/` | 成员 A | 全员按各自组件说明 |
 
 ## 端点
 
@@ -89,7 +89,7 @@ python -m uvicorn app.main:app --port 8010
 | 来源 | 文件 |
 | --- | --- |
 | 基于课程代码 | FastAPI 结构（路由器、Pydantic 契约、`include_router` 后再挂静态文件）参考课程 `fastapi_practice`；RAG 思路参考课程 `ai-rag`；“模型只在优于基线时使用”参考课程 Model Serving 讲义 |
-| 自行编写 | `app/` 下全部代码、`train/`（合成数据模拟器、XGBoost 训练）、`eval/`、`static/index.html`、`data/recipes.json`、`data/grocery_prices_MOCK.csv`（均由石俊毅独立完成开发） |
+| 自行编写 | `app/` 下全部代码、`train/`（合成数据模拟器、XGBoost 训练）、`eval/`、`static/index.html`、`data/recipes.json`、`data/grocery_prices_MOCK.csv`（均由我独立完成开发） |
 | 外部开源（库） | FastAPI、Pydantic、XGBoost、scikit-learn、pandas、OpenAI Python SDK（见 `requirements.txt`） |
 | 编写时使用了 AI 编程助手 | 开发与文档整理过程中使用 AI 编程助手辅助，本人完成全链路设计、代码审阅、调试与测试验证 |
 

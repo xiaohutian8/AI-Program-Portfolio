@@ -244,9 +244,9 @@ flowchart TB
 
 | 成员 | 负责组件 | 对应范围（老师第 4 项） | 文档部分 |
 | --- | --- | --- | --- |
-| Shi Junyi | C1 识别 → 确认 → 库存 | 1）照片 → 食材清单 → 确认；2）库存保存 | 04、05、M1 |
-| Xu Haobo | C2 合成数据 + XGBoost 剩余天数 | 3）/predict | 08、M2、M5 |
-| Yao Guangtao | C3 临期优先推荐 + 过敏过滤；C4 保存问答 RAG | 4）/advise；5）/ask | 05、M3、M4 |
-| Cao Rang | C5 下单联动 + AI 代理 + 页面 | 6）下单联动 | 06、07、M6、10 |
+| 成员 A | C1 识别 → 确认 → 库存 | 1）照片 → 食材清单 → 确认；2）库存保存 | 04、05、M1 |
+| 成员 B | C2 合成数据 + XGBoost 剩余天数 | 3）/predict | 08、M2、M5 |
+| 成员 C | C3 临期优先推荐 + 过敏过滤；C4 保存问答 RAG | 4）/advise；5）/ask | 05、M3、M4 |
+| 成员 D | C5 下单联动 + AI 代理 + 页面 | 6）下单联动 | 06、07、M6、10 |
 
-团队成员：Shi Junyi、Xu Haobo、Yao Guangtao、Cao Rang。
+团队成员：成员 A、成员 B、成员 C、成员 D。
