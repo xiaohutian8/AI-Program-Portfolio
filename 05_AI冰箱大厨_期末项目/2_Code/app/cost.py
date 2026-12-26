@@ -1,50 +1,80 @@
-"""每次请求的成本记录（评分要求：每次请求的成本与付费方）。
+"""请求内累计上游用量，仅将路由模板和统计值写入本机日志。"""
 
-LLM 调用处调用 add_tokens()；中间件在请求结束时把耗时、token、估算费用写进 logs/cost_log.csv。
-单价放在 .env 里，按 OpenAI 官网当前价格填写（单位：美元 / 100 万 token）。
-"""
 import contextvars
 import csv
+import math
 import os
 import time
 from pathlib import Path
+from threading import Lock
 
 LOG_PATH = Path(__file__).resolve().parent.parent / "logs" / "cost_log.csv"
 _usage = contextvars.ContextVar("usage", default=None)
+_lock = Lock()
 
 
 def start() -> None:
-    _usage.set({"in": 0, "out": 0, "llm_calls": 0})
+    _usage.set({"in": 0, "out": 0, "calls": 0, "failed": False, "priced": 0, "usd": 0.0})
 
 
-def add_tokens(model: str, tokens_in: int, tokens_out: int) -> None:
+def attempt() -> None:
+    if (u := _usage.get()) is not None:
+        u["calls"] += 1
+
+
+def fail() -> None:
+    if (u := _usage.get()) is not None:
+        u["failed"] = True
+
+
+def failed() -> bool:
+    return bool((_usage.get() or {}).get("failed"))
+
+
+def _price(name: str) -> float | None:
+    try:
+        value = float(os.getenv(name, ""))
+        if math.isfinite(value) and value >= 0:
+            return value
+    except ValueError:
+        pass
+    return None
+
+
+def add_tokens(tokens_in, tokens_out, hit, separate_flash_price: bool = False) -> None:
     u = _usage.get()
-    if u is not None:
-        u["in"] += tokens_in
-        u["out"] += tokens_out
-        u["llm_calls"] += 1
+    if u is None or not all(type(n) is int and 0 <= n <= 10**8 for n in (tokens_in, tokens_out, hit)):
+        return
+    u["in"] += tokens_in
+    u["out"] += tokens_out
+    prefix = "FLASH_PRICE_" if separate_flash_price else "PRICE_"
+    prices = [_price(prefix + s + "_PER_M") for s in ("IN", "OUT", "CACHE_HIT")]
+    if hit > tokens_in or any(p is None for p in prices[:2]) or (hit and prices[2] is None):
+        return
+    u["usd"] += ((tokens_in - hit) * prices[0] + tokens_out * prices[1] + hit * (prices[2] or 0)) / 1e6
+    u["priced"] += 1
 
 
 def finish(path: str, status: int, started: float) -> dict:
-    u = _usage.get() or {"in": 0, "out": 0, "llm_calls": 0}
-    p_in = float(os.getenv("PRICE_IN_PER_M", "0"))
-    p_out = float(os.getenv("PRICE_OUT_PER_M", "0"))
-    cost = u["in"] / 1e6 * p_in + u["out"] / 1e6 * p_out
+    u = _usage.get()
     row = {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "path": path,
         "status": status,
         "latency_ms": round((time.perf_counter() - started) * 1000),
-        "llm_calls": u["llm_calls"],
+        "llm_calls": u["calls"],
         "tokens_in": u["in"],
         "tokens_out": u["out"],
-        "cost_usd": round(cost, 6),
+        "cost_usd": round(u["usd"], 9) if u["priced"] == u["calls"] else None,
     }
-    new = not LOG_PATH.exists()
-    LOG_PATH.parent.mkdir(exist_ok=True)
-    with LOG_PATH.open("a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=row.keys())
-        if new:
-            w.writeheader()
-        w.writerow(row)
+    try:
+        with _lock:
+            LOG_PATH.parent.mkdir(exist_ok=True, parents=True)
+            with LOG_PATH.open("a", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=row.keys())
+                if f.tell() == 0:
+                    w.writeheader()
+                w.writerow(row)
+    except OSError:
+        pass  # 写统计日志失败不应导致一次已成功的入库被重试
     return row

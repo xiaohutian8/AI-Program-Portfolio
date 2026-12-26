@@ -1,10 +1,11 @@
-"""C2 /predict：F2 预测每样食材还能放几天（代码 + 模型，不用 LLM）。"""
+"""C2 剩余天数只使用本地模型与表格。"""
+
 from datetime import date
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app.schemas import PredictRequest, PredictResponse, PredictResult
-from app.services import shelf
+from app.services import fridge
 
 router = APIRouter(prefix="/predict", tags=["C2 剩余天数预测"])
 
@@ -12,9 +13,12 @@ router = APIRouter(prefix="/predict", tags=["C2 剩余天数预测"])
 @router.post("", response_model=PredictResponse)
 def predict(req: PredictRequest):
     today = req.today or date.today()
-    results = [
-        PredictResult(name=it.name, **shelf.predict(it.category, it.storage, it.opened, it.purchase_date, today, it.opened_date))
-        for it in req.items
-    ]
-    results.sort(key=lambda r: r.remaining_days)
-    return PredictResponse(results=results)
+    results = []
+    for item in req.items:
+        row = item.model_dump()
+        try:
+            fridge.check_dates(row, today)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        results.append(PredictResult(**fridge.assess(row, today, set())))
+    return PredictResponse(results=sorted(results, key=lambda r: r.remaining_days))

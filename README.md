@@ -24,7 +24,7 @@
 | [02 FastAPI 模型服务](02_FastAPI模型服务/README.md) | 把模型做成别人能调用的 API（练习，为期末项目打基础） | FastAPI、Pydantic、Uvicorn、Swagger UI | 7 个练习全部启动并通过接口测试 |
 | [03 AI 语音翻译服务](03_AI语音翻译服务/README.md)（期末项目底座） | 语言不通的人直接说话就能翻译；运营方只让登录用户调用收费的大模型 | FastAPI、Whisper、OpenAI、Java 17、JWT、bcrypt、MariaDB、Docker | 注册 → 登录 → 令牌 → 翻译全链路跑通；无令牌返回 401 |
 | [04 RAG 知识问答服务](04_RAG知识问答服务/README.md) | 员工用自然语言查组织资料（新闻、PDF），回答有出处、不乱编 | FastAPI、FAISS、OpenAI Embeddings、gpt-4o、Vue 3 | 界面和回答改成中文；修复前后端字段不一致；网页、PDF 两种来源都能问答 |
-| [05 AI 冰箱大厨（期末项目）](05_AI冰箱大厨_期末项目/2_Code/README.md) | 家里做饭的人知道今晚做什么、哪些食材先吃，少扔食物；过敏用户不会被推荐含过敏原的菜 | FastAPI（19 路由）、SQLite 库存、XGBoost（0.4 分位）、TF-IDF RAG + 拒答、模拟生鲜下单（上限 / 确认 / 撤销 / 到货入库）、OpenAI 工具调用 Agent | XGBoost MAE 0.75（保质期表 0.97）；高估率 13.1% → 8.6%；合成家庭扔掉率 21.7% → 13.1%；过敏 8 例零错误；问答 10/10、拒答 2/2；下单安全 11/11；库存闭环 4/4 |
+| [05 AI 冰箱大厨（期末项目）](05_AI冰箱大厨_期末项目/2_Code/README.md) | 按批次管理食材，按过敏档案和剩余时间推荐菜单，缺料时核对预算 | FastAPI、SQLite、XGBoost、TF-IDF、DeepSeek 看图与规划、模拟采购 | 合成数据上 XGBoost MAE 为 0.75 天，基线为 0.97 天。问答和拒答 12/12，过敏过滤 8 组，订单 11/11，库存 4/4。[评估明细](05_AI冰箱大厨_期末项目/2_Code/eval/results.md) |
 
 ## 整体技术地图
 
@@ -79,6 +79,6 @@ AI程序作品集/
 ## 完成进度
 
 - [x] 期末项目：最终英文服务设计文档（[AI_Fridge_Chef_Design_EN.pdf](05_AI冰箱大厨_期末项目/1_Document/AI_Fridge_Chef_Design_EN.pdf)）、大字号系统架构图（[architecture_diagram.png](05_AI冰箱大厨_期末项目/1_Document/architecture_diagram.png)）、全部代码、评估脚本、演示解说稿、幻灯片与中英双语字幕
-- [x] 期末项目：P→F→C→M→D 追踪表、19 个 API 路由与功能映射、安全护栏汇总及 4 人发表分工
+- [x] 期末项目：P→F→C→M→D 追踪表、课程版 19 个 API 路由与功能映射、安全护栏汇总及 4 人发表分工
 - [ ] 期末项目后续迭代：真实家庭冰箱标注照片集（M1）与真实问卷访谈数据采集
 - [ ] 期末项目演示视频（13.7 MB，随课程提交包单独交付，未放入仓库）

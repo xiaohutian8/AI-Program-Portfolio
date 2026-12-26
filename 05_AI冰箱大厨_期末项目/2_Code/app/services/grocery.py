@@ -1,12 +1,5 @@
-"""下单联动：缺的食材 → 模拟生鲜平台下单。
+"""模拟补货。草案、确认、撤销与到货各自原子执行，不向任何外部平台下单。"""
 
-安全步骤（老师要求的三道关）：
-  1. 消费上限：本周已确认订单 + 这一单 > 每周上限 → 草案状态 over_budget，不能确认
-  2. 下单前确认：草案只是 pending_confirm；用户在确认页看到金额，带着这个金额调用 confirm 才真正下单
-  3. 撤销：确认后 30 分钟内（平台发货前）可以撤销，平台订单同步取消
-到货：平台通知到货（模拟 webhook）→ 订单里的食材自动加入库存，库存不用手动更新
-所有动作写进 logs/orders.jsonl。平台是模拟的（MockGroceryAPI），换真平台只需替换这个类。
-"""
 import csv
 import json
 import uuid
@@ -15,12 +8,13 @@ from functools import lru_cache
 from pathlib import Path
 
 from app import db
-from app.services import catalog
+from app.services import catalog, fridge, recipes
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG_PATH = ROOT / "logs" / "orders.jsonl"
 CANCEL_WINDOW = timedelta(minutes=30)
-REFERRAL_RATE = 0.05  # 收入模式：生鲜平台按推荐成交额给我们 5% 分成
+REFERRAL_RATE = 0.05
+DRAFTS = ("pending_confirm", "over_budget")
 
 
 @lru_cache
@@ -30,21 +24,15 @@ def price_list() -> dict[str, dict]:
 
 
 class MockGroceryAPI:
-    """模拟生鲜平台 API：下单返回平台订单号，取消返回是否成功。"""
-    orders: dict[str, str] = {}
+    """状态以本机订单表为准，重启后依然可以撤销。"""
 
-    @classmethod
-    def place(cls, lines: list[dict]) -> str:
-        pid = "MOCK-" + uuid.uuid4().hex[:8].upper()
-        cls.orders[pid] = "placed"
-        return pid
+    @staticmethod
+    def place(lines: list[dict]) -> str:
+        return "MOCK-" + uuid.uuid4().hex[:12].upper()
 
-    @classmethod
-    def cancel(cls, pid: str) -> bool:
-        if cls.orders.get(pid, "placed") != "placed":
-            return False
-        cls.orders[pid] = "cancelled"
-        return True
+    @staticmethod
+    def cancel(pid: str) -> bool:
+        return bool(pid and pid.startswith("MOCK-"))
 
 
 class OrderError(Exception):
@@ -58,94 +46,168 @@ def _now() -> datetime:
 
 
 def _log(event: str, order: dict) -> None:
-    LOG_PATH.parent.mkdir(exist_ok=True)
-    with LOG_PATH.open("a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": _now().isoformat(), "event": event, "order_id": order["id"],
-                            "status": order["status"], "total": order["total"]}, ensure_ascii=False) + "\n")
+    try:
+        LOG_PATH.parent.mkdir(exist_ok=True, parents=True)
+        with LOG_PATH.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": _now().isoformat(), "event": event, "status": order["status"]}) + "\n")
+    except OSError:
+        pass
 
 
-def draft(user_id: str, names: list[str], dish_name: str | None = None) -> dict:
-    prices = price_list()
-    unknown = [n for n in names if n not in prices]
-    if unknown:
-        raise OrderError(422, f"平台上没有：{'、'.join(unknown)}")
-    if not names:
-        raise OrderError(400, "没有要买的食材")
-    lines = [{"name": n, "unit": prices[n]["unit"], "unit_price": prices[n]["price"], "qty": 1,
-              "subtotal": prices[n]["price"]} for n in dict.fromkeys(names)]
-    total = sum(l["subtotal"] for l in lines)
-    budget = db.load_profile(user_id)["weekly_budget"]
+def budget(user_id: str) -> dict:
+    cap = db.load_profile(user_id)["weekly_budget"]
     spent = db.spent_since(user_id, (_now() - timedelta(days=7)).isoformat())
-    order = {"id": uuid.uuid4().hex[:10], "user_id": user_id, "dish_name": dish_name, "items": lines,
-             "total": total, "weekly_budget": budget, "spent_before": spent,
-             "status": "pending_confirm" if spent + total <= budget else "over_budget",
-             "platform_order_id": None, "referral_fee": 0, "created_at": _now().isoformat(),
-             "confirmed_at": None, "cancel_deadline": None, "cancelled_at": None, "delivered_at": None}
-    db.save_order(order)
+    return {"weekly_budget": cap, "spent": spent, "available": max(0, cap - spent)}
+
+
+def _check_food(user_id: str, names: list[str], dish_name: str | None):
+    required = set(names)
+    if dish_name:
+        recipe = recipes.find(dish_name)
+        if recipe is None:
+            raise OrderError(404, "找不到这道菜。")
+        required.update(recipe["ingredients"])
+    tags = set(db.load_allergens(user_id))
+    if tags.difference(catalog.allergen_tags()):
+        raise OrderError(409, "档案中有暂不支持的过敏原，请先核对。")
+    hit = catalog.conflicts(required, tags)
+    if hit:
+        raise OrderError(409, "已拦截与过敏档案冲突的采购，涉及" + "、".join(hit) + "。")
+
+
+def draft(
+    user_id: str,
+    names: list[str] | None = None,
+    dish_name: str | None = None,
+    *,
+    today: date | None = None,
+    run_id: str | None = None,
+) -> dict:
+    prices = price_list()
+    with db.transaction():
+        from_stock = names is None and dish_name
+        if from_stock:
+            recipe = recipes.find(dish_name)
+            if not recipe:
+                raise OrderError(404, "找不到这道菜。")
+            names = fridge.snapshot(user_id, today or date.today()).missing(recipe)
+        if not names:
+            raise OrderError(409, "食材已齐，无需补货。")
+        names = list(dict.fromkeys(catalog.normalize(n) for n in names))
+        if any(n not in prices or not catalog.category_of(n) for n in names):
+            raise OrderError(422, "采购清单含有目录外的食材。")
+        _check_food(user_id, names, dish_name)
+        lines = [
+            {
+                "name": n,
+                "unit": prices[n]["unit"],
+                "unit_price": prices[n]["price"],
+                "qty": 1,
+                "subtotal": prices[n]["price"],
+            }
+            for n in names
+        ]
+        total = sum(line["subtotal"] for line in lines)
+        balance = budget(user_id)
+        order = {
+            "id": uuid.uuid4().hex,
+            "user_id": user_id,
+            "dish_name": dish_name,
+            "items": lines,
+            "total": total,
+            "weekly_budget": balance["weekly_budget"],
+            "spent_before": balance["spent"],
+            "status": "pending_confirm" if total <= balance["available"] else "over_budget",
+            "platform_order_id": None,
+            "referral_fee": 0,
+            "created_at": _now().isoformat(),
+            "confirmed_at": None,
+            "cancel_deadline": None,
+            "cancelled_at": None,
+            "delivered_at": None,
+            "agent_run_id": run_id,
+            "stock_date": (today or date.today()).isoformat() if from_stock else None,
+        }
+        db.save_order(order)
     _log("draft", order)
     return order
-
-
-def confirm(order_id: str, user_id: str, expected_total: int) -> dict:
-    order = _get(order_id, user_id)
-    if order["status"] == "over_budget":
-        raise OrderError(409, f"超出每周上限：本周已花 {order['spent_before']}，这一单 {order['total']}，上限 {order['weekly_budget']}")
-    if order["status"] != "pending_confirm":
-        raise OrderError(409, f"订单状态是 {order['status']}，不能确认")
-    if expected_total != order["total"]:
-        raise OrderError(409, "确认金额和订单金额不一致，请刷新后重新确认")
-    spent = db.spent_since(user_id, (_now() - timedelta(days=7)).isoformat())  # 确认时再查一次上限
-    if spent + order["total"] > order["weekly_budget"]:
-        order["status"] = "over_budget"
-        db.save_order(order)
-        raise OrderError(409, "确认时发现已超出每周上限")
-    now = _now()
-    order.update(status="confirmed", platform_order_id=MockGroceryAPI.place(order["items"]),
-                 referral_fee=round(order["total"] * REFERRAL_RATE), confirmed_at=now.isoformat(),
-                 cancel_deadline=(now + CANCEL_WINDOW).isoformat())
-    db.save_order(order)
-    _log("confirm", order)
-    return order
-
-
-def cancel(order_id: str, user_id: str) -> dict:
-    order = _get(order_id, user_id)
-    if order["status"] in ("pending_confirm", "over_budget"):
-        order.update(status="cancelled", cancelled_at=_now().isoformat())  # 草案直接作废
-    elif order["status"] == "confirmed":
-        if _now() > datetime.fromisoformat(order["cancel_deadline"]):
-            raise OrderError(409, "已超过撤销时限（平台已发货）")
-        if not MockGroceryAPI.cancel(order["platform_order_id"]):
-            raise OrderError(502, "平台取消失败")
-        order.update(status="cancelled", cancelled_at=_now().isoformat(), referral_fee=0)
-    elif order["status"] == "delivered":
-        raise OrderError(409, "已经到货，不能撤销")
-    else:
-        raise OrderError(409, "订单已撤销")
-    db.save_order(order)
-    _log("cancel", order)
-    return order
-
-
-def deliver(order_id: str, user_id: str, today: date) -> dict:
-    """平台到货通知（模拟 webhook）：订单里的食材以到货日为购买日加入库存。"""
-    order = _get(order_id, user_id)
-    if order["status"] != "confirmed":
-        raise OrderError(409, f"订单状态是 {order['status']}，只有已下单的订单才能到货")
-    db.add_inventory(user_id, [{"name": l["name"], "category": _category(l["name"]), "storage": "fridge",
-                                "opened": False, "purchase_date": today} for l in order["items"]], "order")
-    order.update(status="delivered", delivered_at=_now().isoformat())
-    db.save_order(order)
-    _log("deliver", order)
-    return order
-
-
-def _category(name: str) -> str:
-    return catalog.category_of(name) or "vegetable"
 
 
 def _get(order_id: str, user_id: str) -> dict:
     order = db.load_order(order_id)
     if order is None or order["user_id"] != user_id:
-        raise OrderError(404, "没有这个订单")
+        raise OrderError(404, "没有这个订单。")
+    return order
+
+
+def confirm(order_id: str, user_id: str, expected_total: int) -> dict:
+    with db.transaction():
+        order = _get(order_id, user_id)
+        if order["status"] not in DRAFTS:
+            raise OrderError(409, "这张草案已经处理，请刷新订单。")
+        names = [line["name"] for line in order["items"]]
+        _check_food(user_id, names, order["dish_name"])
+        current = sum(price_list().get(n, {}).get("price", 0) for n in names)
+        if not current or current != expected_total or expected_total != order["total"]:
+            raise OrderError(409, "确认金额与当前价格不一致，请重新生成草案。")
+        if order["stock_date"]:
+            stock_day = date.fromisoformat(order["stock_date"])
+            if stock_day == datetime.fromisoformat(order["created_at"]).date():
+                stock_day = date.today()
+            required = fridge.snapshot(user_id, stock_day).missing(recipes.find(order["dish_name"]))
+            if set(required) != set(names):
+                raise OrderError(409, "库存已变化，请作废旧草案并重新推荐。")
+        balance = budget(user_id)
+        if current > balance["available"]:
+            raise OrderError(409, f"近 7 天还可用 ₩{balance['available']:,}，这笔采购已超出上限。")
+        now = _now()
+        order.update(
+            status="confirmed",
+            weekly_budget=balance["weekly_budget"],
+            spent_before=balance["spent"],
+            platform_order_id=MockGroceryAPI.place(order["items"]),
+            referral_fee=round(current * REFERRAL_RATE),
+            confirmed_at=now.isoformat(),
+            cancel_deadline=(now + CANCEL_WINDOW).isoformat(),
+        )
+        db.save_order(order)
+    _log("confirm", order)
+    return order
+
+
+def cancel(order_id: str, user_id: str, *, draft_only: bool = False) -> dict:
+    with db.transaction():
+        order = _get(order_id, user_id)
+        if order["status"] == "confirmed" and not draft_only:
+            if _now() > datetime.fromisoformat(order["cancel_deadline"]):
+                raise OrderError(409, "已超过 30 分钟撤销时限。")
+            if not MockGroceryAPI.cancel(order["platform_order_id"]):
+                raise OrderError(502, "模拟平台撤销失败。")
+        elif order["status"] not in DRAFTS:
+            raise OrderError(409, "订单状态已变化，不能执行这次操作。")
+        order.update(status="cancelled", cancelled_at=_now().isoformat(), referral_fee=0)
+        db.save_order(order)
+    _log("cancel", order)
+    return order
+
+
+def deliver(order_id: str, user_id: str, today: date) -> dict:
+    with db.transaction():
+        order = _get(order_id, user_id)
+        if order["status"] != "confirmed":
+            raise OrderError(409, "只有已确认且未到货的订单可以入库。")
+        items = [
+            {
+                "name": line["name"],
+                "category": catalog.category_of(line["name"]),
+                "storage": "fridge",
+                "opened": False,
+                "purchase_date": today,
+            }
+            for line in order["items"]
+        ]
+        db.add_inventory(user_id, items, "order")
+        order.update(status="delivered", delivered_at=_now().isoformat())
+        db.save_order(order)
+    _log("deliver", order)
     return order

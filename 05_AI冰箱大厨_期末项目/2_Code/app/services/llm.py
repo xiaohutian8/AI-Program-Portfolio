@@ -1,46 +1,76 @@
-"""LLM 调用的唯一入口：只负责“理解、选择、解释”，不让它算数字（评分 B2）。
+"""唯一的外部模型入口。只向 DeepSeek 官方地址发送请求，不把密钥或上游报错传回前端。"""
 
-没有 OPENAI_API_KEY 时返回 None，调用方必须有不用 LLM 的退路，这样组员不配 Key 也能跑通。
-"""
 import json
 import os
 
+import httpx
+
 from app import cost
 
-CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
+ENDPOINT = "https://api.deepseek.com/chat/completions"
+FLASH = "deepseek-flash"
+MODELS = (FLASH, "deepseek-v4-pro")
+
+
+def text_model() -> str:
+    name = os.getenv("DEEPSEEK_MODEL", "").strip()
+    return name if name in MODELS else FLASH
 
 
 def available() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY"))
+    return bool(os.getenv("DEEPSEEK_API_KEY", "").strip())
 
 
-def _client():
-    from openai import OpenAI
-    return OpenAI()
-
-
-def chat(system: str, user, json_mode: bool = False, max_tokens: int = 400) -> str | None:
-    """user 可以是字符串，也可以是 OpenAI 的多模态 content 列表（图片识别时用）。"""
-    if not available():
+def chat(system: str, user: str | list, json_mode: bool = False, max_tokens: int = 400) -> str | None:
+    key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if not key or cost.failed():
         return None
-    kwargs = {"response_format": {"type": "json_object"}} if json_mode else {}
-    resp = _client().chat.completions.create(
-        model=CHAT_MODEL,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        temperature=0.2,
-        max_tokens=max_tokens,
-        **kwargs,
-    )
-    u = resp.usage
-    cost.add_tokens(CHAT_MODEL, u.prompt_tokens, u.completion_tokens)
-    return resp.choices[0].message.content
-
-
-def chat_json(system: str, user, max_tokens: int = 400) -> dict | None:
-    out = chat(system, user, json_mode=True, max_tokens=max_tokens)
-    if out is None:
-        return None
+    model = FLASH if isinstance(user, list) else text_model()
+    data = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0,
+        "max_tokens": max_tokens,
+        "thinking": {"type": "disabled"},
+    }
+    if json_mode:
+        data["response_format"] = {"type": "json_object"}
+    cost.attempt()
     try:
-        return json.loads(out)
-    except json.JSONDecodeError:
-        return None
+        response = httpx.post(
+            ENDPOINT,
+            json=data,
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=httpx.Timeout(25.0, connect=5.0),
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        usage = payload.get("usage") or {}
+        cost.add_tokens(
+            usage.get("prompt_tokens"),
+            usage.get("completion_tokens"),
+            usage.get("prompt_cache_hit_tokens", 0),
+            model != text_model(),
+        )
+        choice = payload["choices"][0]
+        content = choice["message"]["content"]
+        if choice.get("finish_reason", "stop") == "stop" and isinstance(content, str) and content.strip():
+            return content.strip()
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+        pass
+    cost.fail()
+    return None
+
+
+def chat_json(system: str, user: str | list, max_tokens: int = 400) -> dict | None:
+    out = chat(system, user, json_mode=True, max_tokens=max_tokens)
+    if out:
+        try:
+            value = json.loads(out)
+            if isinstance(value, dict):
+                return value
+        except (ValueError, RecursionError):
+            pass
+        cost.fail()
+    return None
