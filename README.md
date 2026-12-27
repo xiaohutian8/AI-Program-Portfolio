@@ -1,4 +1,39 @@
-# AI 程序课程作品集
+# AI 冰箱大厨 · AI Fridge Chef
+
+**冰箱里有五批食材。番茄和菠菜得先用，今晚做什么？**
+
+[用示例食材跑一遍](05_AI冰箱大厨_期末项目/2_Code/README.md#快速开始)　·　[查看代码](05_AI冰箱大厨_期末项目/2_Code)　·　[看评估结果](05_AI冰箱大厨_期末项目/2_Code/eval/results.md)　·　[浏览五个项目](#五个项目)
+
+[![冰箱大厨的示例库存。五批食材中，番茄和菠菜排在优先使用区](05_AI冰箱大厨_期末项目/2_Code/docs/kitchen.png)](05_AI冰箱大厨_期末项目/2_Code/README.md)
+
+启动后点「用示例食材试试」，确认入库，再打开「今日菜单」的「只看食材齐全」。取消筛选后，还能看到其他菜缺什么、模拟采购要花多少钱。这条流程无需 API Key，也不会发起真实交易。
+
+**AI Fridge Chef** is a local FastAPI and SQLite app. Track food by batch, find recipes that use what you already have, and check a simulated grocery list against a weekly budget. Only the optional photo and assistant features use DeepSeek.
+
+<details>
+<summary>English quick start · Run the fridge demo locally</summary>
+
+From the repository root, use Python 3.11–3.13 in a virtual environment. The UI is in Chinese.
+
+```sh
+cd "05_AI冰箱大厨_期末项目/2_Code"
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --no-access-log
+```
+
+Open the [local kitchen](http://127.0.0.1:8010/). On an empty inventory, choose **用示例食材试试** (sample ingredients), then **确认入库** (confirm). In **今日菜单** (today’s menu), toggle **只看食材齐全** to filter for recipes that need no extra ingredients.
+
+The included model was trained on synthetic data. Its estimates are for planning. It cannot certify freshness or allergen safety. The local server has no sign-in and should stay on loopback.
+
+</details>
+
+### 代码里值得看的三个地方
+
+- [库存与菜单](05_AI冰箱大厨_期末项目/2_Code/README.md#计算规则和边界)按批次管理同一种食材，先过滤已登记的过敏原，再考虑临期程度和缺料数。
+- [保存问答](05_AI冰箱大厨_期末项目/2_Code/docs/storage_guide.md)能查到资料出处。模型只选资料编号，原文由程序读取。
+- [评估脚本](05_AI冰箱大厨_期末项目/2_Code/eval/run_eval.py)可以在本地重跑。预测模型用的是合成数据，估算只用于安排提醒，不能据此判断食品安全。
+
+## AI 程序课程作品集
 
 亚洲大学《AI 程序》(IS143111) 2026 年秋季学期的实践项目，指导教授：林圣烈博士。
 
