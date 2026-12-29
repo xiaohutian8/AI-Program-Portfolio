@@ -8,6 +8,8 @@
 
 启动后点「用示例食材试试」，确认入库，再打开「今日菜单」的「只看食材齐全」。取消筛选后，还能看到其他菜缺什么、模拟采购要花多少钱。这条流程无需 API Key，也不会发起真实交易。
 
+**计划做两道菜？** 在「今日菜单」点「选菜搭配」，试着选番茄炒蛋和胡萝卜炒蛋。冰箱里已有的主料会从采购清单扣除，两道菜都缺的鸡蛋只列一行。可以复制清单，或先存成一张模拟采购草案。
+
 **AI Fridge Chef** is a local FastAPI and SQLite app. Track food by batch, find recipes that use what you already have, and check a simulated grocery list against a weekly budget. Only the optional photo and assistant features use DeepSeek.
 
 <details>
@@ -21,7 +23,7 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --no-access-log
 ```
 
-Open the [local kitchen](http://127.0.0.1:8010/). On an empty inventory, choose **用示例食材试试** (sample ingredients), then **确认入库** (confirm). In **今日菜单** (today’s menu), toggle **只看食材齐全** to filter for recipes that need no extra ingredients.
+Open the [local kitchen](http://127.0.0.1:8010/). On an empty inventory, choose **用示例食材试试** (sample ingredients), then **确认入库** (confirm). In **今日菜单** (today’s menu), toggle **只看食材齐全** to filter for recipes that need no extra ingredients. Choose **选菜搭配** to combine several recipes. The list shows which dishes share each missing ingredient and estimates one pack per item.
 
 The included model was trained on synthetic data. Its estimates are for planning. It cannot certify freshness or allergen safety. The local server has no sign-in and should stay on loopback.
 

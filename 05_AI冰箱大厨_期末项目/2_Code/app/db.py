@@ -104,6 +104,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE orders ADD COLUMN delivered_at TEXT")
         if "stock_date" not in ocols:
             conn.execute("ALTER TABLE orders ADD COLUMN stock_date TEXT")
+        if "dish_names" not in ocols:
+            conn.execute("ALTER TABLE orders ADD COLUMN dish_names TEXT")
         if "agent_run_id" not in ocols:
             conn.execute("ALTER TABLE orders ADD COLUMN agent_run_id TEXT")
         if "use_by" not in {r["name"] for r in conn.execute("PRAGMA table_info(inventory)")}:
@@ -251,7 +253,10 @@ def clear_inventory(user_id: str) -> int:
 # ---------------- 下单 ----------------
 def save_order(order: dict) -> None:
     cols = list(order.keys())
-    vals = [json.dumps(v, ensure_ascii=False) if k == "items" else v for k, v in order.items()]
+    vals = [
+        json.dumps(v, ensure_ascii=False) if k in {"items", "dish_names"} and v is not None else v
+        for k, v in order.items()
+    ]
     with connection() as conn:
         updates = ",".join(f"{col} = excluded.{col}" for col in cols if col != "id")
         conn.execute(
@@ -298,6 +303,8 @@ def spent_since(user_id: str, since: str) -> int:
 def _order(row) -> dict:
     d = dict(row)
     d["items"] = json.loads(d["items"])
+    if d.get("dish_names") is not None:
+        d["dish_names"] = json.loads(d["dish_names"])
     return d
 
 

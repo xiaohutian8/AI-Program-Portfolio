@@ -76,7 +76,14 @@ function profile() {
       if ($("uid").value.trim()!==S.uid) throw new Error("请先切换到目标档案，再保存修改。");
       const allergens=Array.from(modal.querySelectorAll("input[name=allergen]:checked"),x=>x.value);
       await post("/profile",{...user(),allergens,weekly_budget:Number($("budget").value)});
-      await changed("档案已保存，推荐和采购条件已更新。");
+      const updated = JSON.stringify([...allergens].sort())!==JSON.stringify([...S.profile.allergens].sort());
+      const resetPicks = updated && meal.selected.length>0;
+      if (resetPicks) {
+        meal.selected = [];
+        invalidateMeal();
+        mealHeader();
+      }
+      await changed(resetPicks?"过敏档案已更新，请重新选菜。":"档案已保存，推荐和采购条件已更新。");
     });
 }
 async function switchUser() {
@@ -85,6 +92,7 @@ async function switchUser() {
   const id = S.dialog;
   const p = await get("/profile/"+encodeURIComponent(name));
   if (id!==S.dialog || !modal.open) return;
+  resetMeal();
   S.uid=p.user_id;
   S.ready=false;
   S.items=[]; S.orders=[]; S.pending=null;

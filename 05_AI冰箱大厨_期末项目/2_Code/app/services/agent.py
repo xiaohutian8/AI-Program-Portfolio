@@ -19,6 +19,13 @@ NO_ACTION = r"不|别|无需|免|拒绝|取消|禁止|只看|只想知道|不要
 MODES = {"storage", "inventory", "dishes", "storage_dishes"}
 
 
+def _requested_count(goal: str) -> int | None:
+    match = re.search(r"([一两二三123])\s*道", goal)
+    if not match:
+        return None
+    return {"一": 1, "两": 2, "二": 2, "三": 3, "1": 1, "2": 2, "3": 3}[match[1]]
+
+
 def _plan(goal: str) -> tuple[dict, str]:
     """只允许选择只读工具和筛选参数。购买意图单独由本机判断。"""
     storage = any(w in goal for w in STORAGE_WORDS)
@@ -30,7 +37,7 @@ def _plan(goal: str) -> tuple[dict, str]:
     dishes = [r["name"] for r in recipes.recipes()]
     plan = {
         "mode": mode,
-        "limit": 1 if "一道" in goal else 3 if "三道" in goal else 2,
+        "limit": _requested_count(goal) or 2,
         "on_hand": bool(re.search(LOCAL_ONLY, goal)),
         "focus": "",
         "exclude": [],
@@ -67,12 +74,12 @@ def _plan(goal: str) -> tuple[dict, str]:
         return plan, "rule_fallback"
     if not storage and not meal:
         plan["mode"] = result["mode"]
-    if type(result.get("limit")) is int and 1 <= result["limit"] <= 3:
+    if not _requested_count(goal) and type(result.get("limit")) is int and 1 <= result["limit"] <= 3:
         plan["limit"] = result["limit"]
     if result.get("on_hand") is True:
         plan["on_hand"] = True
     focus = result.get("focus")
-    if focus in names + dishes and focus in meal_goal:
+    if isinstance(focus, str) and focus in names + dishes and focus in meal_goal:
         plan["focus"] = focus
     if isinstance(result.get("exclude"), list):
         for name in result["exclude"]:
@@ -196,14 +203,34 @@ def run(user_id: str, goal: str, items: list[dict] | None, today: date | None = 
             if excluded:
                 parts.append(f"已按过敏档案排除 {len(excluded)} 道菜。")
 
-            # 模型不能主动创建或确认订单。一次明确请求最多为首选菜创建一张草案。
+            # 仅按用户原话决定是否合并采购，模型返回的推荐数量不能单独扩大采购范围。
             wants_list = re.search(SHOP, goal) and not re.search(NO_ACTION, goal) and not plan["on_hand"]
-            if selected and selected[0]["missing"] and wants_list:
-                name, missing = selected[0]["name"], selected[0]["missing"]
+            combine = (_requested_count(goal) or 1) > 1 or re.search(r"合并|一起买|一起采购", goal)
+            chosen = (
+                selected
+                if combine and not re.search(r"只买|仅买|只给|只为|第一道|首选", goal)
+                else selected[:1]
+            )
+            missing = list(dict.fromkeys(n for d in chosen for n in d["missing"]))
+            if missing and wants_list:
+                dish_names = [d["name"] for d in chosen]
+                name = "、".join(dish_names)
                 t = time.perf_counter()
-                order = grocery.draft(
-                    user_id, missing if items is not None else None, name, today=day, run_id=run_id
-                )
+                if len(chosen) > 1:
+                    order = grocery.draft(
+                        user_id,
+                        dish_names=dish_names,
+                        expected_items=missing,
+                        expected_total=grocery.estimate(missing),
+                        today=day,
+                        source_items=items,
+                        run_id=run_id,
+                    )
+                    parts.append("已合并缺料，每种按一份模拟包装计价，请核对共用食材的份量。")
+                else:
+                    order = grocery.draft(
+                        user_id, dish_name=name, today=day, source_items=items, run_id=run_id
+                    )
                 pending = {
                     "type": "order",
                     "order_id": order["id"],
@@ -243,6 +270,8 @@ def approve(run_id: str, user_id: str, approved: bool, expected_total: int | Non
     if not order_id:
         raise grocery.OrderError(404, "没有这张待处理的草案。")
     if approved:
+        if expected_total is None:
+            raise grocery.OrderError(422, "批准时须提交界面上显示的金额。")
         order = grocery.confirm(order_id, user_id, expected_total)
     else:
         order = grocery.cancel(order_id, user_id, draft_only=True)

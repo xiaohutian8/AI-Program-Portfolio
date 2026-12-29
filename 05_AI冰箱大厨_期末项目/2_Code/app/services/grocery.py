@@ -3,6 +3,7 @@
 import csv
 import json
 import uuid
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -60,19 +61,71 @@ def budget(user_id: str) -> dict:
     return {"weekly_budget": cap, "spent": spent, "available": max(0, cap - spent)}
 
 
-def _check_food(user_id: str, names: list[str], dish_name: str | None):
-    required = set(names)
-    if dish_name:
-        recipe = recipes.find(dish_name)
+def _ingredients_for(dish_names: list[str]) -> dict[str, list[str]]:
+    """去重食材，保留每样食材对应的菜，便于核对份量。"""
+    needed: dict[str, list[str]] = {}
+    for name in dict.fromkeys(dish_names):
+        recipe = recipes.find(name)
         if recipe is None:
             raise OrderError(404, "找不到这道菜。")
-        required.update(recipe["ingredients"])
-    tags = set(db.load_allergens(user_id))
+        for food in dict.fromkeys(recipe["ingredients"]):
+            needed.setdefault(food, []).append(name)
+    return needed
+
+
+def _check_food(required: set[str], tags: set[str]) -> None:
     if tags.difference(catalog.allergen_tags()):
         raise OrderError(409, "档案中有暂不支持的过敏原，请先核对。")
     hit = catalog.conflicts(required, tags)
     if hit:
         raise OrderError(409, "已拦截与过敏档案冲突的采购，涉及" + "、".join(hit) + "。")
+
+
+def estimate(names: Iterable[str]) -> int:
+    """按目录中的模拟单价，每种主料计一份。"""
+    prices = price_list()
+    return sum(prices[name]["price"] for name in dict.fromkeys(names))
+
+
+def meal_plan(user_id: str, dish_names: list[str], today: date) -> dict:
+    """只读预览。目录没有每人份用量，每种缺料仅按一份模拟包装计价。"""
+    selected = list(dict.fromkeys(dish_names))
+    needed = _ingredients_for(selected)
+    state = fridge.snapshot(user_id, today)
+    _check_food(set(needed), state.allergens)
+    prices = price_list()
+    choices = []
+    for recipe in recipes.recipes():
+        if recipes.recipe_allergens(recipe) & state.allergens:
+            continue
+        choices.append(
+            {
+                "name": recipe["name"],
+                "ingredients": recipe["ingredients"],
+                "missing": state.missing(recipe),
+                "soon": [name for name in state.soon if name in recipe["ingredients"]],
+            }
+        )
+    choices.sort(key=lambda r: (-len(r["soon"]), len(r["missing"])))
+    ingredients = [
+        {
+            "name": food,
+            "dishes": dishes,
+            "in_stock": food in state.usable,
+            "soon": food in state.soon,
+            "unit": prices[food]["unit"],
+            "price": prices[food]["price"],
+        }
+        for food, dishes in needed.items()
+    ]
+    return {
+        "choices": choices,
+        "selected": selected,
+        "excluded_count": len(recipes.recipes()) - len(choices),
+        "ingredients": ingredients,
+        "total": estimate(name for name in needed if name not in state.usable),
+        "available": budget(user_id)["available"],
+    }
 
 
 def draft(
@@ -82,21 +135,30 @@ def draft(
     *,
     today: date | None = None,
     run_id: str | None = None,
+    dish_names: list[str] | None = None,
+    source_items: list[dict] | None = None,
+    expected_items: list[str] | None = None,
+    expected_total: int | None = None,
 ) -> dict:
     prices = price_list()
     with db.transaction():
-        from_stock = names is None and dish_name
-        if from_stock:
-            recipe = recipes.find(dish_name)
-            if not recipe:
-                raise OrderError(404, "找不到这道菜。")
-            names = fridge.snapshot(user_id, today or date.today()).missing(recipe)
+        if dish_names is not None:
+            if not dish_names or names is not None or dish_name is not None:
+                raise OrderError(422, "请单独提供要搭配的菜名。")
+            dish_names = list(dict.fromkeys(dish_names))
+        needed = _ingredients_for(dish_names or ([dish_name] if dish_name else []))
+        if names is not None:
+            names = list(dict.fromkeys(catalog.normalize(n) for n in names))
+        _check_food(set(needed) | set(names or []), set(db.load_allergens(user_id)))
+        # 临时清单和真实库存分开判断。仅按在库批次生成的草案能在确认时重新核对库存。
+        from_stock = names is None and bool(needed) and source_items is None
+        if names is None and needed:
+            state = fridge.snapshot(user_id, today or date.today(), source_items)
+            names = [name for name in needed if name not in state.usable]
         if not names:
             raise OrderError(409, "食材已齐，无需补货。")
-        names = list(dict.fromkeys(catalog.normalize(n) for n in names))
         if any(n not in prices or not catalog.category_of(n) for n in names):
             raise OrderError(422, "采购清单含有目录外的食材。")
-        _check_food(user_id, names, dish_name)
         lines = [
             {
                 "name": n,
@@ -107,12 +169,15 @@ def draft(
             }
             for n in names
         ]
-        total = sum(line["subtotal"] for line in lines)
+        total = estimate(names)
+        if dish_names and (total != expected_total or sorted(expected_items or []) != sorted(names)):
+            raise OrderError(409, "库存或价格已变化，请重新查看合并清单。")
         balance = budget(user_id)
         order = {
             "id": uuid.uuid4().hex,
             "user_id": user_id,
             "dish_name": dish_name,
+            "dish_names": dish_names,
             "items": lines,
             "total": total,
             "weekly_budget": balance["weekly_budget"],
@@ -146,7 +211,9 @@ def confirm(order_id: str, user_id: str, expected_total: int) -> dict:
         if order["status"] not in DRAFTS:
             raise OrderError(409, "这张草案已经处理，请刷新订单。")
         names = [line["name"] for line in order["items"]]
-        _check_food(user_id, names, order["dish_name"])
+        picked = order.get("dish_names") or ([order["dish_name"]] if order["dish_name"] else [])
+        needed = _ingredients_for(picked)
+        _check_food(set(names) | set(needed), set(db.load_allergens(user_id)))
         current = sum(price_list().get(n, {}).get("price", 0) for n in names)
         if not current or current != expected_total or expected_total != order["total"]:
             raise OrderError(409, "确认金额与当前价格不一致，请重新生成草案。")
@@ -154,8 +221,8 @@ def confirm(order_id: str, user_id: str, expected_total: int) -> dict:
             stock_day = date.fromisoformat(order["stock_date"])
             if stock_day == datetime.fromisoformat(order["created_at"]).date():
                 stock_day = date.today()
-            required = fridge.snapshot(user_id, stock_day).missing(recipes.find(order["dish_name"]))
-            if set(required) != set(names):
+            state = fridge.snapshot(user_id, stock_day)
+            if set(needed).difference(state.usable) != set(names):
                 raise OrderError(409, "库存已变化，请作废旧草案并重新推荐。")
         balance = budget(user_id)
         if current > balance["available"]:

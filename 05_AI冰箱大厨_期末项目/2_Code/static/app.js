@@ -101,6 +101,7 @@ function clearAnswers() {
 async function refresh() {
   const rev = ++S.rev, id = userPath(), date = today();
   ++S.menuRev;
+  invalidateMeal();
   $("notice").hidden = true;
   $("loading").hidden = S.ready;
   updateHeader();
@@ -164,6 +165,7 @@ function renderReport() {
 }
 async function renderMenu() {
   const rev = ++S.menuRev;
+  if (meal.open) refreshMeal();
   const possible = S.items.filter(i=>!i.hold_reason), near = possible.filter(isSoon);
   $("menuSummary").textContent = near.length ? "优先考虑 "+[...new Set(near.map(i=>i.name))].join("、") :
     `可用 ${possible.length} 批 · 已排除 ${S.items.length-possible.length} 批`;
@@ -192,7 +194,8 @@ async function renderMenu() {
         <small>主料清单不含基础调味品，请核对额外配料。<a href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noopener noreferrer">烹饪温度参考</a></small></details>
         <details><summary>推荐依据</summary><small>${esc(d.source)} · 得分 ${d.score}<br>临期度 ${d.score_detail.urgency} × 2 ＋ 覆盖率 ${d.score_detail.coverage} − 缺料数 ${d.score_detail.missing} × 0.3</small></details>
         <div class="push">${short?`<small class="bad">超过剩余预算 ${money(short)}</small>`:""}
-        ${enough?button("cook","做好了，记录用量",i,"","check"):button("draft","补齐食材 · "+money(d.missing_krw),i,"","bag")}</div>
+        <div class="row">${enough?button("cook","做好了，记录用量",i,"","check"):button("draft","补齐食材 · "+money(d.missing_krw),i,"","bag")}
+          ${button("meal-add",meal.selected.includes(d.name)?"查看搭配":"加入搭配",d.name)}</div></div>
       </article>`;
     }).join("");
     $("advice").innerHTML = (alerts.length?`<div class="notice warn">${esc(alerts.join(" "))}</div>`:"")+
@@ -217,7 +220,7 @@ function renderOrders() {
     const confirmed = o.status==="confirmed", over = o.status==="over_budget";
     const canCancel = confirmed && Date.now() <= Date.parse(o.cancel_deadline);
     return `<article class="panel pad order">
-      <div class="row space"><h3>${esc(o.dish_name || "自选食材")}</h3>${flag(orderNames[o.status],over?"rose":confirmed?"gold":"sage")}</div>
+      <div class="row space"><h3>${esc(o.dish_names?.join("、") || o.dish_name || "自选食材")}</h3>${flag(orderNames[o.status],over?"rose":confirmed?"gold":"sage")}</div>
       <small>${esc(o.created_at.replace("T"," ").slice(0,16))} · 模拟采购</small>
       <div class="lines">${o.items.map(l=>`<div class="row space"><span>${esc(l.name)} · ${esc(l.unit)} × ${l.qty}</span><span>${money(l.subtotal)}</span></div>`).join("")}</div>
       <div class="row space"><b>合计</b><b>${money(o.total)}</b></div>
@@ -230,7 +233,7 @@ function renderOrders() {
   }).join("") || '<div class="panel">'+empty(open?"没有待处理的清单":"还没有历史记录",open?"可从今日菜单补齐食材，也可以手动添加。":"到货或已撤销的采购会出现在这里。",open?button("shop","新建清单","","subtle","plus"):"")+"</div>";
 }
 const samples = {
-  agent:["只用冰箱里的食材，推荐一道菜","有哪些快过期的食材？","推荐两道菜，帮我列购物清单"],
+  agent:["只用冰箱里的食材，推荐一道菜","有哪些快过期的食材？","推荐两道菜，帮我合并购物清单"],
   ask:["开封的豆腐怎么保存？","生鸡肉冷藏能放几天？","哪些菜含有乳制品？"],
 };
 const toolNames = {get_profile:"核对过敏原",predict_remaining:"检查批次",recommend_dishes:"筛选菜谱",ask_storage:"查阅资料",draft_shopping_list:"列出采购草案"};
@@ -309,6 +312,7 @@ async function changeDay(day) {
   await refresh();
 }
 async function readAction(action,v) {
+  if (action.startsWith("meal-")) return mealAction(action,v);
   switch (action) {
     case "refresh": return refresh();
     case "reset-filter": resetFilters(); return renderStock();

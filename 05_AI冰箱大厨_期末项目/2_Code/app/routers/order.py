@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app import db
 from app.schemas import (
+    MealDraftRequest,
     Order,
     OrderCancelRequest,
     OrderConfirmRequest,
@@ -21,6 +22,17 @@ router = APIRouter(prefix="/order", tags=["下单联动（模拟生鲜平台）"
 @router.post("/draft", response_model=Order)
 def draft(req: OrderDraftRequest):
     return grocery.draft(req.user_id, req.items, req.dish_name, today=req.today)
+
+
+@router.post("/meal-draft", response_model=Order)
+def meal_draft(req: MealDraftRequest):
+    return grocery.draft(
+        req.user_id,
+        today=req.today,
+        dish_names=req.dish_names,
+        expected_items=req.expected_items,
+        expected_total=req.expected_total,
+    )
 
 
 @router.post("/{order_id}/confirm", response_model=Order)

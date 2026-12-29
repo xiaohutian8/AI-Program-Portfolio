@@ -101,6 +101,7 @@ class Kitchen(unittest.TestCase):
                 ALTER TABLE orders DROP COLUMN agent_run_id;
                 ALTER TABLE orders DROP COLUMN delivered_at;
                 ALTER TABLE orders DROP COLUMN stock_date;
+                ALTER TABLE orders DROP COLUMN dish_names;
             """)
         db.init_db()
         db.init_db()
@@ -109,6 +110,97 @@ class Kitchen(unittest.TestCase):
         )
         self.add(batch("番茄"))
         self.confirm(self.draft("黄瓜"))
+
+    def plan(self, *names, status=200):
+        return self.post("/advise/meal-plan", status=status, today=str(DAY), dish_names=list(names))
+
+    def plan_draft(self, plan, status=200, **overrides):
+        data = {
+            "today": str(DAY),
+            "dish_names": plan["selected"],
+            "expected_items": [i["name"] for i in plan["ingredients"] if not i["in_stock"]],
+            "expected_total": plan["total"],
+        }
+        return self.post("/order/meal-draft", status=status, **{**data, **overrides})
+
+    def test_meal_shared_ingredient_and_empty_fridge(self):
+        pair = ["番茄炒蛋", "胡萝卜炒蛋"]
+        plan = self.plan(*pair, pair[0])
+        self.assertEqual(len(plan["choices"]), len(recipes.recipes()))
+        self.assertEqual(plan["selected"], pair)
+        self.assertEqual(len(plan["ingredients"]), 3)
+        self.assertEqual(plan["total"], 3000 + 4500 + 1500)
+        egg = next(i for i in plan["ingredients"] if i["name"] == "鸡蛋")
+        self.assertEqual((egg["dishes"], egg["in_stock"], egg["unit"]), (pair, False, "10个"))
+        self.assertEqual(db.list_orders(UID), [])
+        self.assertEqual(db.list_inventory(UID), [])
+        self.http.assert_not_called()
+
+    def test_meal_counts_only_available_batches_and_does_not_consume(self):
+        self.add(batch("鸡蛋", 90), batch("番茄", 3, use_by=str(DAY - timedelta(days=1))), batch("番茄"))
+        first = self.plan("番茄炒蛋", "菠菜蛋汤")
+        self.assertEqual(first["total"], 7000)
+        self.add(batch("鸡蛋", use_by=str(DAY)), batch("菠菜"))
+        second = self.plan("番茄炒蛋", "菠菜蛋汤")
+        self.assertEqual(second["total"], 0)
+        self.assertTrue(next(i for i in second["ingredients"] if i["name"] == "鸡蛋")["soon"])
+        self.assertEqual(len(db.list_inventory(UID)), 5)
+        self.plan_draft(first, 409)
+        self.assertFalse(db.list_orders(UID))
+
+    def test_meal_allergy_filter_and_change_after_preview_and_after_draft(self):
+        self.add(batch("鸡蛋"))
+        preview = self.plan("番茄炒蛋", "菠菜蛋汤")
+        order = self.plan_draft(preview)
+        self.post("/profile", allergens=["鸡蛋"])
+        options = self.plan()
+        self.assertGreater(options["excluded_count"], 0)
+        self.assertTrue(all("鸡蛋" not in r["ingredients"] for r in options["choices"]))
+        self.plan("番茄炒蛋", status=409)
+        self.plan_draft(preview, 409)
+        self.confirm(order, 409)
+        self.assertEqual(len(db.list_orders(UID)), 1)
+        self.assertEqual(db.load_order(order["id"])["status"], "pending_confirm")
+        db.save_profile(UID, ["未知标签"])
+        self.plan(status=409)
+
+    def test_meal_stale_preview_and_draft(self):
+        pair = ["番茄炒蛋", "胡萝卜炒蛋"]
+        self.add(batch("番茄"))
+        plan = self.plan(*pair)
+        self.plan_draft(plan, 409, expected_total=1)
+        self.plan_draft(plan, 409, expected_items=["鸡蛋", "黄瓜"])
+        self.plan_draft(plan, 422, items=["黄瓜"])
+        self.plan_draft(plan, 422, dish_names=[])
+        self.plan("无此菜谱", status=404)
+        self.plan(*(["番茄炒蛋"] * 17), status=422)
+        self.assertFalse(db.list_orders(UID))
+        order = self.plan_draft(plan)
+        self.add(batch("鸡蛋"))
+        self.plan_draft(plan, 409)
+        self.confirm(order, 409)
+        self.assertEqual(grocery.budget(UID)["spent"], 0)
+
+    def test_meal_budget_user_isolation_and_delivery(self):
+        self.add(batch("番茄"), batch("胡萝卜"))
+        self.post("/profile", weekly_budget=3000)
+        plan = self.plan("番茄炒蛋", "胡萝卜炒蛋")
+        self.assertEqual((plan["available"], plan["total"]), (3000, 4500))
+        order = self.plan_draft(plan)
+        self.assertEqual(order["status"], "over_budget")
+        self.assertEqual(order["dish_names"], plan["selected"])
+        self.assertEqual(len(order["items"]), 1)
+        self.confirm(order, 409)
+        self.post(f"/order/{order['id']}/confirm", user_id="other", expected_total=4500, status=404)
+        self.post("/profile", weekly_budget=4500)
+        self.confirm(order)
+        self.confirm(order, 409)
+        self.post(f"/order/{order['id']}/deliver", today=str(DAY))
+        self.assertEqual(len(db.list_inventory(UID)), 3)
+        self.assertEqual(self.plan(*plan["selected"])["total"], 0)
+        self.assertEqual(db.list_orders(UID)[0]["dish_names"], plan["selected"])
+        self.assertEqual(grocery.budget(UID)["spent"], 4500)
+        self.http.assert_not_called()
 
     def test_duplicate_name_and_expired_batches(self):
         old, fresh, early, egg = self.add(
@@ -245,6 +337,44 @@ class Kitchen(unittest.TestCase):
             self.post(f"/order/{d['id']}/cancel", status=409)
         with patch.object(grocery, "_now", return_value=datetime.now() + timedelta(days=8)):
             self.assertEqual(grocery.budget(UID)["spent"], 0)
+
+    def test_agent_combines_only_on_explicit_request_and_rechecks_at_approval(self):
+        self.add(batch("番茄"), batch("胡萝卜"))
+        for goal in ("推荐两道菜", "推荐两道菜，不用买", "推荐两道菜，别列购物清单"):
+            self.assertIsNone(self.post("/agent/run", today=str(DAY), goal=goal)["pending_action"])
+        self.assertFalse(db.list_orders(UID))
+        with patch.object(llm, "chat_json", return_value={"mode": "dishes", "limit": 1}):
+            run = self.post("/agent/run", goal="推荐两道菜，帮我合并购物清单", today=str(DAY))
+        action = run["pending_action"]
+        self.assertEqual(action["items"], ["鸡蛋"])
+        self.assertEqual(action["total"], 4500)
+        self.assertIn("合并缺料", run["report"])
+        self.assertEqual(len(db.list_orders(UID)), 1)
+        order = db.load_order(action["order_id"])
+        self.assertEqual(set(order["dish_names"]), {"番茄炒蛋", "胡萝卜炒蛋"})
+        self.assertEqual(order["status"], "pending_confirm")
+        self.add(batch("鸡蛋"))
+        self.post("/agent/approve", status=409, run_id=run["run_id"], approved=True, expected_total=4500)
+        self.assertEqual(grocery.budget(UID)["spent"], 0)
+
+    def test_agent_two_dishes_with_first_complete_and_temporary_inventory(self):
+        inputs = [batch("番茄"), batch("鸡蛋")]
+        run = self.post("/agent/run", today=str(DAY), items=inputs, goal="推荐两道菜，列购物清单")
+        action = run["pending_action"]
+        self.assertEqual(len(action["items"]), 1)
+        self.assertNotIn("鸡蛋", action["items"])
+        self.assertNotIn("番茄", action["items"])
+        self.assertIsNone(db.load_order(action["order_id"])["stock_date"])
+        self.post("/agent/approve", run_id=run["run_id"], approved=False)
+        self.assertEqual(db.load_order(action["order_id"])["status"], "cancelled")
+
+    def test_agent_cannot_expand_a_single_dish_via_model_limit(self):
+        self.add(batch("猪肉"))
+        with patch.object(llm, "chat_json", return_value={"mode": "dishes", "limit": 3}):
+            run = self.post("/agent/run", goal="推荐一道菜，列购物清单", today=str(DAY))
+        order = db.load_order(run["pending_action"]["order_id"])
+        self.assertIsNone(order["dish_names"])
+        self.assertEqual(order["dish_name"], "青椒肉丝")
 
     def test_agent_exact_approval_once(self):
         self.add(batch("猪肉"))

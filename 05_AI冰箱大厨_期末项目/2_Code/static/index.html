@@ -8,6 +8,7 @@
   <link rel="icon" href="/leaf.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script defer src="/icons.js"></script>
+  <script defer src="/meal.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/dialogs.js"></script>
 </head>
@@ -69,6 +70,27 @@
       </aside>
     </section>
     <section id="menu" class="view" hidden>
+      <section class="meal panel" id="meal" aria-labelledby="mealTitle">
+        <div class="row space meal-head">
+          <div><h2 id="mealTitle">多道菜一起买</h2><small id="mealHint">选几道菜，合并缺料和预算。空冰箱也能选。</small></div>
+          <button id="mealToggle" type="button" data-act="meal-toggle" aria-expanded="false" aria-controls="mealBody">选菜搭配</button>
+        </div>
+        <div id="mealBody" hidden>
+          <div class="meal-grid">
+            <div class="meal-selection">
+              <div class="row space"><h3 id="mealChoicesTitle">选菜</h3>
+                <button class="bare" type="button" id="clearMeal" data-act="meal-clear">清空已选</button>
+              </div>
+              <div id="mealChoices" role="group" aria-labelledby="mealChoicesTitle"></div>
+              <button class="bare" id="mealExpand" data-act="meal-expand" type="button" aria-expanded="false" aria-controls="mealChoices" hidden>展开全部菜谱</button>
+            </div>
+            <div class="meal-summary">
+              <div class="row space"><h3>合并清单</h3><span id="mealCount" aria-live="polite"></span></div>
+              <div id="mealList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
       <div class="menu-head">
         <div id="menuSummary"></div>
         <label class="switch"><input type="checkbox" id="onHand"><span></span>只看食材齐全</label>

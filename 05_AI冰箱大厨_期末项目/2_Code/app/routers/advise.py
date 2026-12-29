@@ -10,6 +10,8 @@ from app import db
 from app.schemas import (
     Dish,
     Ingredient,
+    MealPlan,
+    MealPlanRequest,
     RecognizeResponse,
     RecommendRequest,
     RecommendResponse,
@@ -55,16 +57,22 @@ def recognize(
     user_allergens = set(db.load_allergens(user_id))
     rows = []
     for i in items:
-        allergens = catalog.allergens_of(i["name"])
+        name, confidence = i["name"], i["confidence"]
+        if not isinstance(name, str) or not isinstance(confidence, (int, float)):
+            raise HTTPException(422, "请重新核对识别结果。")
+        category = catalog.category_of(name)
+        if not category:
+            raise HTTPException(422, "目录中找不到这项食材，请重新选择。")
+        allergens = catalog.allergens_of(name)
         hit = bool(set(allergens) & user_allergens)
         rows.append(
             Ingredient(
-                name=i["name"],
-                confidence=i["confidence"],
-                category=catalog.category_of(i["name"]),
+                name=name,
+                confidence=confidence,
+                category=category,
                 allergens=allergens,
                 allergen_hit=hit,
-                needs_review=hit or i["confidence"] < vision.REVIEW_THRESHOLD,
+                needs_review=hit or confidence < vision.REVIEW_THRESHOLD,
             )
         )
     found = sorted({a for r in rows for a in r.allergens} & user_allergens)
@@ -84,7 +92,6 @@ def recommend(req: RecommendRequest):
     if not state.rows:
         raise HTTPException(404, "冰箱里还没有食材，请先确认入库。")
     top, excluded = recipes.rank(state.usable, state.allergens, on_hand_only=req.on_hand_only)
-    prices = grocery.price_list()
     dishes = [
         Dish(
             name=d["recipe"]["name"],
@@ -94,7 +101,7 @@ def recommend(req: RecommendRequest):
             missing=d["missing"],
             score=d["score"],
             score_detail=d["detail"],
-            missing_krw=sum(prices[n]["price"] for n in d["missing"]),
+            missing_krw=grocery.estimate(d["missing"]),
             source=d["recipe"]["source"],
             steps=d["recipe"]["steps"],
             explanation=recipes.explain(d, state.usable),
@@ -110,3 +117,9 @@ def recommend(req: RecommendRequest):
         dishes=dishes,
         excluded_for_allergy=excluded,
     )
+
+
+@router.post("/meal-plan", response_model=MealPlan)
+def meal_plan(req: MealPlanRequest):
+    """在库食材和菜单共用同一套筛选规则。预览不创建订单。"""
+    return grocery.meal_plan(req.user_id, req.dish_names, req.today or date.today())

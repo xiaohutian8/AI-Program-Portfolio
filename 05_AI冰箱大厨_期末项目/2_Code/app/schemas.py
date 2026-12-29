@@ -181,6 +181,37 @@ class RecommendResponse(BaseModel):
     excluded_for_allergy: list[str]
 
 
+class MealPlanRequest(BaseModel):
+    user_id: UserId
+    today: date | None = None
+    dish_names: list[ShortName] = Field(default_factory=list, max_length=16)
+
+
+class MealChoice(BaseModel):
+    name: str
+    ingredients: list[str]
+    missing: list[str]
+    soon: list[str]
+
+
+class MealIngredient(BaseModel):
+    name: str
+    dishes: list[str]
+    in_stock: bool
+    soon: bool
+    unit: str
+    price: int
+
+
+class MealPlan(BaseModel):
+    choices: list[MealChoice]
+    selected: list[str]
+    excluded_count: int
+    ingredients: list[MealIngredient]
+    total: int
+    available: int
+
+
 # ---------- C2 /predict ----------
 class PredictItem(ConfirmedItem):
     pass
@@ -234,6 +265,15 @@ class OrderDraftRequest(BaseModel):
         return self
 
 
+class MealDraftRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    user_id: UserId
+    today: date | None = None
+    dish_names: list[ShortName] = Field(min_length=1, max_length=16)
+    expected_items: list[ShortName] = Field(min_length=1, max_length=50)
+    expected_total: int = Field(ge=0, strict=True)
+
+
 class OrderLine(BaseModel):
     name: str
     unit: str
@@ -246,6 +286,7 @@ class Order(BaseModel):
     id: str
     user_id: UserId
     dish_name: str | None
+    dish_names: list[str] | None = None
     items: list[OrderLine]
     total: int
     weekly_budget: int
